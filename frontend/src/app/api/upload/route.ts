@@ -7,6 +7,7 @@ import { callBackend, BackendError } from "@/lib/backend";
 const ALLOWED_EXTENSIONS = new Set([
   ".pdf", ".docx", ".doc", ".txt", ".md", ".html", ".htm",
   ".csv", ".json", ".xml", ".pptx", ".xlsx",
+  ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tiff", ".tif",
 ]);
 
 const MAX_FILES = 20;
