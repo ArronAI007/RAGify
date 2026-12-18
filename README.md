@@ -147,6 +147,7 @@ agentic:
 - 通过 API 创建的知识库，向量索引按 `vectorstore/{tenant_id}/{kb_id}/` 拆分存放；每个请求显式传入知识库目录，不再依赖全局配置。
 - `retrieval.score_threshold` 以相似度（越大越相关，范围 `[0, 1]`）为准，FAISS 的平方 L2 距离会先换算成相似度再过滤。
 - 除 FAISS 外也支持 ChromaDB（需安装 `[vectorstores]` 额外依赖）。
+- PDF 解析统一使用 MinerU，需安装可选依赖：`uv pip install -e ".[pdf]"`。
 
 ## Web/API 功能概览
 

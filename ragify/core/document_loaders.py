@@ -15,9 +15,6 @@ try:
         TextLoader, Docx2txtLoader, 
         DirectoryLoader, UnstructuredFileLoader
     )
-    # 导入具体的PDF加载器（LangChain 1.0移除了通用PDFLoader）
-    from langchain_community.document_loaders import PyPDFLoader as PDFLoader
-    
     # 尝试导入UnstructuredImageLoader
     try:
         from langchain_community.document_loaders import UnstructuredImageLoader
@@ -42,10 +39,6 @@ except ImportError as e:
             return [Document(page_content=content, metadata={"source": self.file_path})]
     
     # 为其他加载器定义基本的回退实现
-    # PDFLoader使用PyPDF的简单实现作为回退
-    class PDFLoader(TextLoader):
-        pass
-    
     class Docx2txtLoader(TextLoader):
         pass
     
@@ -133,27 +126,24 @@ class MultiModalDocumentLoader:
         return result_docs
 
     def _load_pdf(self, file_path: str) -> List[Document]:
-        """Load PDF using pdftext (MinerU backend) with pypdf fallback."""
-        content = None
-
-        # Try pdftext first — better layout preservation
+        """Load PDF using MinerU only."""
         try:
-            from pdftext.extraction import plain_text_output
-            content = plain_text_output(file_path, sort=True)
-            if content and content.strip():
-                logger.info(f"pdftext loaded: {file_path}")
-        except Exception as e:
-            logger.debug(f"pdftext failed, falling back to pypdf: {e}")
+            from mineru import parse as mineru_parse
+        except ImportError as e:
+            raise RuntimeError(
+                "解析 PDF 需要 MinerU，请先安装可选依赖：uv pip install -e \".[pdf]\""
+            ) from e
 
-        # Fallback to pypdf
+        try:
+            result = mineru_parse(file_path)
+            content = result.markdown()
+        except Exception as e:
+            raise RuntimeError(f"MinerU 解析 PDF 失败 {file_path}: {e}") from e
+
         if not content or not content.strip():
-            try:
-                loader = PDFLoader(file_path)
-                docs = loader.load()
-                content = "\n\n".join(d.page_content for d in docs)
-                logger.info(f"pypdf loaded: {file_path}")
-            except Exception as e:
-                raise RuntimeError(f"无法解析 PDF 文件 {file_path}: {e}") from e
+            raise RuntimeError(f"MinerU 未从 PDF 中提取到文本: {file_path}")
+
+        logger.info(f"MinerU loaded PDF: {file_path}")
 
         doc = Document(
             page_content=content,

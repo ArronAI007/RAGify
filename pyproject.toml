@@ -23,9 +23,6 @@ dependencies = [
   "langchain-openai>=0.1.0",
   "langchain-anthropic>=0.1.0",
   "faiss-cpu>=1.7.0,<1.11.0",
-  "pypdf>=3.0.0",
-  # 解析 AES 加密 PDF 需要 cryptography；46+ 不再提供 macOS x86_64 wheel
-  "cryptography>=44,<46",
   "docx2txt>=0.8",
   "python-pptx>=1.0.0",
   "openpyxl>=3.1.0",
@@ -73,9 +70,7 @@ dev = [
   "ipython"
 ]
 pdf = [
-  "mineru>=3.0.0",
-  "pypdf>=3.0.0",
-  "pypdfium2>=4.30.0",
+  "mineru>=4.0.0",
 ]
 
 [project.scripts]

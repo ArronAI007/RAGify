@@ -187,6 +187,56 @@ class TestEmbeddingGenerator(unittest.TestCase):
             self.assertIn("API Key", str(ctx.exception))
 
 
+class TestPdfLoader(unittest.TestCase):
+    """PDF 固定使用 MinerU 解析"""
+
+    def _fake_config(self):
+        cfg = MagicMock()
+        cfg.get.side_effect = lambda key, default=None: {
+            "multimodal.enabled": True,
+            "multimodal.image_processor.enabled": True,
+        }.get(key, default)
+        return cfg
+
+    @patch("ragify.core.document_loaders.get_config")
+    def test_load_pdf_uses_mineru(self, mock_config):
+        mock_config.return_value = self._fake_config()
+        from ragify.core.document_loaders import MultiModalDocumentLoader
+
+        class FakeResult:
+            def markdown(self):
+                return "# 标题\n正文"
+
+        fake_mineru = MagicMock()
+        fake_mineru.parse.return_value = FakeResult()
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
+            path = f.name
+        try:
+            with patch.dict(sys.modules, {"mineru": fake_mineru}):
+                docs = MultiModalDocumentLoader().load_file(path)
+            self.assertEqual(len(docs), 1)
+            self.assertIn("正文", docs[0].page_content)
+            self.assertEqual(docs[0].metadata["file_type"], ".pdf")
+            fake_mineru.parse.assert_called_once_with(path)
+        finally:
+            os.unlink(path)
+
+    @patch("ragify.core.document_loaders.get_config")
+    def test_load_pdf_requires_mineru(self, mock_config):
+        mock_config.return_value = self._fake_config()
+        from ragify.core.document_loaders import MultiModalDocumentLoader
+
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
+            path = f.name
+        try:
+            with patch.dict(sys.modules, {"mineru": None}):
+                with self.assertRaises(RuntimeError) as ctx:
+                    MultiModalDocumentLoader().load_file(path)
+            self.assertIn("MinerU", str(ctx.exception))
+        finally:
+            os.unlink(path)
+
+
 class TestVectorStoreManager(unittest.TestCase):
     """测试 VectorStoreManager"""
 
