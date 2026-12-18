@@ -26,21 +26,25 @@ export default function DashboardPage() {
       setError(null);
       try {
         const failed: string[] = [];
-        const [kbList, s, h] = await Promise.all([
-          listKBs(tenantId, signal),
-          getStats(tenantId, undefined, signal).catch((e) => {
-            if (isAbortError(e)) throw e;
-            failed.push("向量库统计");
-            return null;
-          }),
-          getHealth(signal).catch((e) => {
-            if (isAbortError(e)) throw e;
-            failed.push("服务健康状态");
-            return null;
-          }),
-        ]);
+        const healthPromise = getHealth(signal).catch((e) => {
+          if (isAbortError(e)) throw e;
+          failed.push(`服务健康状态（${e instanceof Error ? e.message : "未知错误"}）`);
+          return null;
+        });
+        const kbList = await listKBs(tenantId, signal);
+        const kbs = kbList.knowledge_bases;
+        // 工作区还没有知识库时后端 /stats 会返回 400“没有可用知识库”，
+        // 属于正常空状态，不应请求也不应报错。
+        const statsPromise = kbs.length > 0
+          ? getStats(tenantId, kbs[0].id, signal).catch((e) => {
+              if (isAbortError(e)) throw e;
+              failed.push(`向量库统计（${e instanceof Error ? e.message : "未知错误"}）`);
+              return null;
+            })
+          : Promise.resolve(null);
+        const [s, h] = await Promise.all([statsPromise, healthPromise]);
         if (signal.aborted) return;
-        setKBs(kbList.knowledge_bases);
+        setKBs(kbs);
         setStats(s);
         setHealth(h);
         if (failed.length > 0) {
@@ -48,7 +52,7 @@ export default function DashboardPage() {
         }
       } catch (e) {
         if (isAbortError(e)) return;
-        setError(e instanceof Error ? e.message : "无法连接到后端服务");
+        setError(`连接后端失败：${e instanceof Error ? e.message : "未知错误"}。请确保 RAGify 服务正在运行。`);
       } finally {
         if (!signal.aborted) setLoading(false);
       }
@@ -77,9 +81,7 @@ export default function DashboardPage() {
       {error && (
         <Card className="mb-8 border-destructive/30 bg-destructive/5">
           <CardContent className="py-4">
-            <p className="text-sm text-destructive">
-              连接后端失败：{error}。请确保 RAGify 服务正在运行。
-            </p>
+            <p className="text-sm text-destructive">{error}</p>
           </CardContent>
         </Card>
       )}
