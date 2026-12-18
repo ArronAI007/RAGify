@@ -1,3 +1,4 @@
+import logging
 import os
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -21,8 +22,14 @@ from ...config import get_config
 from ...mcp import IndexingPipeline
 
 router = APIRouter()
+logger = logging.getLogger("ragify.api.routers.documents")
 
 _DATASET_ROLES = ("OWNER", "ADMIN", "EDITOR", "DATASET_OPERATOR")
+
+
+def _raise_500(message: str, exc: Exception):
+    logger.exception(message)
+    raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 def _kb_data_dir(kb_id: str) -> str:
@@ -119,8 +126,13 @@ def clear_index(
         raise HTTPException(status_code=400, detail=str(e))
     vm = get_vectorstore_manager(persist_directory)
 
-    with kb_write_lock(kb_id):
-        vm.clear()
+    try:
+        with kb_write_lock(kb_id):
+            vm.clear()
+    except HTTPException:
+        raise
+    except Exception as e:
+        _raise_500("清空向量库失败", e)
     return {"success": True}
 
 
@@ -140,10 +152,14 @@ def get_stats(
     store_type = cfg.get("vectorstore.type", "unknown")
     collection_name = cfg.get("vectorstore.collection_name", "")
 
+    try:
+        doc_count = vm.get_document_count()
+    except Exception as e:
+        _raise_500("获取向量库统计失败", e)
     return {
         "store_type": store_type,
         "collection_name": collection_name,
-        "doc_count": vm.get_document_count(),
+        "doc_count": doc_count,
     }
 
 
@@ -160,7 +176,10 @@ def list_documents(
         raise HTTPException(status_code=400, detail=str(e))
     vm = get_vectorstore_manager(persist_directory)
 
-    sources = vm.get_sources()
+    try:
+        sources = vm.get_sources()
+    except Exception as e:
+        _raise_500("读取文档列表失败", e)
     return {"documents": sources, "total": len(sources)}
 
 
@@ -184,17 +203,22 @@ def delete_document(
     deleted = False
     kb_data_dir = _kb_data_dir(body.kb_id)
     candidates = [source, os.path.join(kb_data_dir, os.path.basename(source))]
-    with kb_write_lock(body.kb_id):
-        for candidate in candidates:
-            try:
-                _validate_within(kb_data_dir, candidate)
-            except ValueError:
-                continue
-            if os.path.isfile(candidate):
-                os.remove(candidate)
-                deleted = True
+    try:
+        with kb_write_lock(body.kb_id):
+            for candidate in candidates:
+                try:
+                    _validate_within(kb_data_dir, candidate)
+                except ValueError:
+                    continue
+                if os.path.isfile(candidate):
+                    os.remove(candidate)
+                    deleted = True
 
-        removed = vm.delete_by_source(source)
+            removed = vm.delete_by_source(source)
+    except HTTPException:
+        raise
+    except Exception as e:
+        _raise_500("删除文档失败", e)
     return {"success": True, "deleted": deleted, "chunks_removed": removed}
 
 
@@ -215,7 +239,10 @@ def list_chunks(
         raise HTTPException(status_code=400, detail=str(e))
     vm = get_vectorstore_manager(persist_directory)
 
-    chunks = vm.get_chunks_by_source(source)
+    try:
+        chunks = vm.get_chunks_by_source(source)
+    except Exception as e:
+        _raise_500("读取文档分块失败", e)
     return {"chunks": chunks, "total": len(chunks)}
 
 
@@ -236,6 +263,11 @@ def update_chunk(
         raise HTTPException(status_code=400, detail=str(e))
     vm = get_vectorstore_manager(persist_directory)
 
-    with kb_write_lock(kb_id):
-        ok = vm.update_chunk_content(body.chunk_id, body.content)
+    try:
+        with kb_write_lock(kb_id):
+            ok = vm.update_chunk_content(body.chunk_id, body.content)
+    except HTTPException:
+        raise
+    except Exception as e:
+        _raise_500("更新分块失败", e)
     return {"success": ok}

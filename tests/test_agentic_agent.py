@@ -199,6 +199,18 @@ class TestAgenticRAGRun(unittest.TestCase):
         self.assertEqual(mock_llm.invoke.call_count, 3)
         self.assertEqual(result["response"], "校验后的答案")
 
+    @patch("ragify.agentic.agent.LanguageModelManager")
+    @patch("ragify.agentic.agent.get_vectorstore_manager")
+    @patch("ragify.agentic.agent.get_config")
+    def test_llm_failure_raises(self, mock_get_config, mock_vsm_cls, mock_lmm_cls):
+        mock_llm = self._make_agent(mock_get_config, mock_vsm_cls, mock_lmm_cls)
+        mock_llm.invoke.side_effect = RuntimeError("401 unauthorized")
+
+        agent = AgenticRAG(kb_id="kb1")
+        with self.assertRaises(RuntimeError) as ctx:
+            agent.run("问题")
+        self.assertIn("调用模型失败", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -297,6 +297,7 @@ class MultiModalDocumentLoader:
         files = [f for f in files if os.path.isfile(f)]
 
         documents = []
+        failures: list[str] = []
         for file_path in files:
             try:
                 ext = os.path.splitext(file_path)[1].lower()
@@ -334,6 +335,10 @@ class MultiModalDocumentLoader:
                     documents.append(Document(page_content=doc.page_content, metadata=new_metadata))
             except Exception as e:
                 logger.exception(f"无法加载文件 {file_path}")
+                failures.append(f"{os.path.basename(file_path)}: {e}")
+
+        if failures:
+            raise RuntimeError("以下文件加载失败: " + "; ".join(failures))
 
         return documents
     

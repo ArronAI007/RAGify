@@ -177,8 +177,8 @@ class VectorStoreManager:
                 return doc_ids
             
         except Exception as e:
-            logger.exception(f"添加文档到向量存储时出错")
-            return []
+            logger.exception("添加文档到向量存储时出错")
+            raise RuntimeError(f"添加文档到向量库失败: {e}") from e
     
     @_locked()
     def similarity_search(self, query: str, k: int = 3, **kwargs) -> List[Document]:
@@ -203,8 +203,8 @@ class VectorStoreManager:
             return results
         
         except Exception as e:
-            logger.exception(f"相似度搜索时出错")
-            return []
+            logger.exception("相似度搜索时出错")
+            raise RuntimeError(f"相似度搜索失败: {e}") from e
     
     @_locked()
     def similarity_search_with_score(self, query: str, k: int = 3, score_threshold: float = None) -> List[tuple[Document, float]]:
@@ -246,8 +246,8 @@ class VectorStoreManager:
             return results
         
         except Exception as e:
-            logger.exception(f"带分数的相似度搜索时出错")
-            return []
+            logger.exception("带分数的相似度搜索时出错")
+            raise RuntimeError(f"带分数的相似度搜索失败: {e}") from e
     
     @_locked(write=True)
     def clear(self) -> bool:
@@ -285,8 +285,8 @@ class VectorStoreManager:
             return True
         
         except Exception as e:
-            logger.exception(f"清空向量存储时出错")
-            return False
+            logger.exception("清空向量存储时出错")
+            raise RuntimeError(f"清空向量库失败: {e}") from e
     
     @_locked()
     def get_sources(self) -> list[dict[str, str]]:
@@ -329,19 +329,14 @@ class VectorStoreManager:
                 return list(sources.values())
             return []
         except Exception as e:
-            logger.exception(f"获取文档来源时出错")
-            return []
+            logger.exception("获取文档来源时出错")
+            raise RuntimeError(f"读取文档列表失败: {e}") from e
 
     def get_document_count(self) -> int:
         """
         获取向量存储中的唯一源文件数量（非分块数）
         """
-        try:
-            sources = self.get_sources()
-            return len(sources)
-        except Exception as e:
-            logger.exception(f"获取文档数量时出错")
-            return 0
+        return len(self.get_sources())
 
     @_locked()
     def get_chunks_by_source(self, source: str) -> list[dict]:
@@ -382,8 +377,8 @@ class VectorStoreManager:
                         })
             return chunks
         except Exception as e:
-            logger.exception(f"获取分块时出错")
-            return chunks
+            logger.exception("获取分块时出错")
+            raise RuntimeError(f"读取文档分块失败: {e}") from e
 
     @_locked(write=True)
     def update_chunk_content(self, chunk_id: str, new_content: str) -> bool:
@@ -420,8 +415,8 @@ class VectorStoreManager:
             logger.info(f"更新分块 {chunk_id} 成功")
             return True
         except Exception as e:
-            logger.exception(f"更新分块时出错")
-            return False
+            logger.exception("更新分块时出错")
+            raise RuntimeError(f"更新分块失败: {e}") from e
 
     @_locked(write=True)
     def delete_by_source(self, source: str) -> int:
@@ -461,8 +456,8 @@ class VectorStoreManager:
 
             return 0
         except Exception as e:
-            logger.exception(f"按源删除分块时出错")
-            return 0
+            logger.exception("按源删除分块时出错")
+            raise RuntimeError(f"删除文档失败: {e}") from e
 
 
 # 按向量库目录复用 VectorStoreManager，避免每个请求都从磁盘重新加载

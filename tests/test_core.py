@@ -187,6 +187,28 @@ class TestEmbeddingGenerator(unittest.TestCase):
             self.assertIn("API Key", str(ctx.exception))
 
 
+class TestDocumentLoaderErrorReporting(unittest.TestCase):
+    @patch("ragify.core.document_loaders.get_config")
+    def test_load_directory_reports_failed_files(self, mock_config):
+        cfg = MagicMock()
+        cfg.get.side_effect = lambda key, default=None: {
+            "multimodal.enabled": True,
+            "multimodal.image_processor.enabled": True,
+        }.get(key, default)
+        mock_config.return_value = cfg
+        from ragify.core.document_loaders import MultiModalDocumentLoader
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "ok.txt"), "w", encoding="utf-8") as f:
+                f.write("正常内容" * 20)
+            # 损坏的 docx 会让解析抛异常
+            with open(os.path.join(tmp, "bad.docx"), "wb") as f:
+                f.write(b"not a docx")
+            with self.assertRaises(RuntimeError) as ctx:
+                MultiModalDocumentLoader().load_directory(tmp)
+            self.assertIn("bad.docx", str(ctx.exception))
+
+
 class TestPdfLoader(unittest.TestCase):
     """PDF 固定使用 MinerU 解析"""
 
@@ -299,6 +321,43 @@ class TestVectorStoreManager(unittest.TestCase):
         doc, score = results[0]
         self.assertEqual(doc.page_content, "near")
         self.assertAlmostEqual(score, 0.8)
+
+    @patch("ragify.core.vectorstores.get_config")
+    @patch("ragify.core.vectorstores.EmbeddingGenerator")
+    def test_similarity_search_raises_on_backend_error(self, mock_embed, mock_config):
+        mock_config.return_value = MagicMock()
+        mock_config.return_value.get.side_effect = lambda key, default=None: {
+            "vectorstore.type": "faiss",
+            "vectorstore.collection_name": "test",
+        }.get(key, default)
+        from ragify.core.vectorstores import VectorStoreManager
+
+        vsm = VectorStoreManager()
+        vsm.vectorstore = MagicMock()
+        vsm.vectorstore.similarity_search.side_effect = RuntimeError("faiss broken")
+        with self.assertRaises(RuntimeError) as ctx:
+            vsm.similarity_search("q")
+        self.assertIn("faiss broken", str(ctx.exception))
+
+    @patch("ragify.core.vectorstores.get_config")
+    @patch("ragify.core.vectorstores.EmbeddingGenerator")
+    def test_add_documents_raises_on_backend_error(self, mock_embed, mock_config):
+        mock_config.return_value = MagicMock()
+        mock_config.return_value.get.side_effect = lambda key, default=None: {
+            "vectorstore.type": "faiss",
+            "vectorstore.collection_name": "test",
+        }.get(key, default)
+        from ragify.core.vectorstores import VectorStoreManager
+
+        vsm = VectorStoreManager()
+        vsm.vectorstore_type = "faiss"
+        vsm.vectorstore = MagicMock()
+        vsm.vectorstore.add_documents.side_effect = RuntimeError("disk full")
+        vsm.embedding_generator = MagicMock()
+        vsm.embedding_generator.generate_embeddings.return_value = [[0.1, 0.2]]
+        with self.assertRaises(RuntimeError) as ctx:
+            vsm.add_documents([Document(page_content="hello", metadata={})])
+        self.assertIn("disk full", str(ctx.exception))
 
     @patch("ragify.core.vectorstores.get_config")
     @patch("ragify.core.vectorstores.EmbeddingGenerator")
@@ -422,8 +481,9 @@ class TestLanguageModelManager(unittest.TestCase):
         with patch.object(LanguageModelManager, "_initialize_llm") as mock_init:
             mock_init.return_value = None
             lmm = LanguageModelManager()
-            result = lmm.generate_response("test")
-            self.assertIn("未初始化", result)
+            with self.assertRaises(RuntimeError) as ctx:
+                lmm.generate_response("test")
+            self.assertIn("未初始化", str(ctx.exception))
 
 
 if __name__ == "__main__":

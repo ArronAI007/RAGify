@@ -133,6 +133,21 @@ class TestPipelineErrorPropagation(unittest.TestCase):
         result = comp.execute({"a": 1})
         self.assertIn("boom", result["pipeline_error"])
 
+    def test_pipeline_run_raises_on_component_error(self):
+        pipeline = Pipeline("p")
+        pipeline.add_component(BoomComponent("boom"))
+        with self.assertRaises(RuntimeError) as ctx:
+            pipeline.run({"a": 1})
+        self.assertIn("boom", str(ctx.exception))
+
+    @patch("ragify.mcp.components.MultiModalDocumentLoader")
+    def test_loader_missing_file_recorded(self, _mock_loader_cls):
+        from ragify.mcp.components import DocumentLoaderComponent
+
+        comp = DocumentLoaderComponent()
+        result = comp.execute({"file_paths": ["/no/such/file.txt"]})
+        self.assertIn("不存在", result["pipeline_error"])
+
     @patch("ragify.mcp.pipelines.DocumentLoaderComponent")
     @patch("ragify.mcp.pipelines.DocumentProcessorComponent")
     @patch("ragify.mcp.pipelines.EmbeddingGeneratorComponent")

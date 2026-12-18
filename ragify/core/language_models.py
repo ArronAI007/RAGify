@@ -84,8 +84,7 @@ class LanguageModelManager:
         生成文本响应
         """
         if not self.llm:
-            logger.warning("警告: 语言模型未初始化")
-            return "语言模型未初始化，无法生成响应"
+            raise RuntimeError("语言模型未初始化，无法生成响应")
         
         try:
             if isinstance(prompt, str):
@@ -100,8 +99,8 @@ class LanguageModelManager:
                 raise ValueError(f"不支持的提示类型: {type(prompt)}")
         
         except Exception as e:
-            logger.exception(f"生成响应时出错")
-            return f"生成响应时出错: {str(e)}"
+            logger.exception("生成响应时出错")
+            raise RuntimeError(f"生成响应失败: {e}") from e
     
     def _extract_content(self, response: Any) -> str:
         """

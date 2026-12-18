@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 
 from ..dependencies import get_kb_manager, resolve_kb_path, require_membership
@@ -8,6 +10,7 @@ from ...core.tenant_manager import Membership
 from ...mcp import QueryPipeline
 
 router = APIRouter()
+logger = logging.getLogger("ragify.api.routers.query")
 
 
 @router.post("/api/tenants/{tenant_id}/query")
@@ -23,12 +26,16 @@ def query(
         raise HTTPException(status_code=400, detail=str(e))
     pipeline = QueryPipeline()
 
-    result = pipeline.run({
-        "query": body.query,
-        "k": body.k,
-        "score_threshold": body.score_threshold,
-        "persist_directory": persist_directory,
-    })
+    try:
+        result = pipeline.run({
+            "query": body.query,
+            "k": body.k,
+            "score_threshold": body.score_threshold,
+            "persist_directory": persist_directory,
+        })
+    except Exception as e:
+        logger.exception("查询失败")
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
     retrieved = result.get("retrieved_documents", [])
     docs_out = []
@@ -67,4 +74,8 @@ def agentic_query(
         max_iterations=body.max_iterations,
         persist_directory=persist_directory,
     )
-    return agent.run(body.query, chat_history=body.chat_history)
+    try:
+        return agent.run(body.query, chat_history=body.chat_history)
+    except Exception as e:
+        logger.exception("Agentic 查询失败")
+        raise HTTPException(status_code=500, detail=str(e)) from e

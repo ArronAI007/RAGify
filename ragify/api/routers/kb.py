@@ -22,13 +22,15 @@ def list_kbs(
     kbs = manager.list_all(tenant_id)
     kbs_out = []
     for kb in kbs:
-        doc_count = 0
         try:
             persist_dir = manager.get_persist_dir(tenant_id, kb.id)
             vm = get_vectorstore_manager(persist_dir)
             doc_count = vm.get_document_count()
         except Exception as e:
-            logger.warning("获取知识库 '%s' (%s) 的文档数失败: %s", kb.name, kb.id, e, exc_info=True)
+            logger.exception("获取知识库 '%s' (%s) 的文档数失败", kb.name, kb.id)
+            raise HTTPException(
+                status_code=500, detail=f"获取知识库「{kb.name}」文档统计失败: {e}"
+            ) from e
         kbs_out.append({
             "id": kb.id,
             "name": kb.name,

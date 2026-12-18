@@ -322,12 +322,7 @@ class AgenticRAG:
                 )
             except Exception as e:
                 logger.exception(f"LLM call failed at iteration {iteration}")
-                return {
-                    "response": f"调用模型失败: {e}",
-                    "tool_calls": tool_call_log,
-                    "sources": _dedupe_sources(self.retrieved_sources),
-                    "iterations": iteration,
-                }
+                raise RuntimeError(f"调用模型失败: {e}") from e
 
             content = getattr(response, "content", "") or ""
             raw_tool_calls = getattr(response, "tool_calls", []) or []

@@ -37,27 +37,35 @@ class DocumentLoaderComponent(PipelineComponent):
         
         # 从文件路径加载
         if "file_paths" in data:
-            for file_path in data["file_paths"]:
-                if os.path.exists(file_path):
-                    logger.info(f"加载文件: {file_path}")
-                    file_docs = self.loader.load_file(file_path)
-                    documents.extend(file_docs)
+            file_paths = data["file_paths"] or []
+            missing = [p for p in file_paths if not os.path.exists(p)]
+            if missing:
+                raise RuntimeError(f"以下文件不存在: {', '.join(missing)}")
+            for file_path in file_paths:
+                logger.info(f"加载文件: {file_path}")
+                file_docs = self.loader.load_file(file_path)
+                documents.extend(file_docs)
         
         # 从目录加载
         elif "directory_path" in data:
             directory_path = data["directory_path"]
-            if os.path.isdir(directory_path):
-                logger.info(f"加载目录: {directory_path}")
-                glob_pattern = data.get("glob_pattern", "**/*")
-                documents = self.loader.load_directory(directory_path, glob_pattern)
+            if not os.path.isdir(directory_path):
+                raise RuntimeError(f"目录不存在: {directory_path}")
+            logger.info(f"加载目录: {directory_path}")
+            glob_pattern = data.get("glob_pattern", "**/*")
+            documents = self.loader.load_directory(directory_path, glob_pattern)
         
         # 从配置指定的默认数据目录加载
         else:
             config = get_config()
             data_dir = config.get("base.data_dir", "./data")
-            if os.path.isdir(data_dir):
-                logger.info(f"从默认数据目录加载: {data_dir}")
-                documents = self.loader.load_from_config()
+            if not os.path.isdir(data_dir):
+                raise RuntimeError(f"默认数据目录不存在: {data_dir}")
+            logger.info(f"从默认数据目录加载: {data_dir}")
+            documents = self.loader.load_from_config()
+
+        if not documents:
+            raise RuntimeError("未找到可加载的文档（目录为空或文件均无法解析）")
         
         data["documents"] = documents
         data["document_count"] = len(documents)
@@ -115,6 +123,9 @@ class DocumentProcessorComponent(PipelineComponent):
         min_length = self.config.get("min_length", 20)
         filtered_docs = [doc for doc in processed_docs if len(doc.page_content.strip()) >= min_length]
         
+        if not filtered_docs:
+            raise RuntimeError("文档处理失败：没有可索引的有效内容（内容为空或过短）")
+
         data["processed_documents"] = filtered_docs
         data["processed_document_count"] = len(filtered_docs)
         data["chunk_count"] = len(filtered_docs)
@@ -166,24 +177,25 @@ class EmbeddingGeneratorComponent(PipelineComponent):
         
         # 生成嵌入
         embeddings = self.embedding_generator.generate_embeddings(texts)
-        
+        if len(embeddings) != len(documents):
+            raise RuntimeError(
+                f"生成嵌入向量失败：向量数量({len(embeddings)})与文档数量({len(documents)})不一致"
+            )
+
         # 过滤掉无法生成嵌入的文档和嵌入
         valid_docs_and_embeddings = []
         for doc, embedding in zip(documents, embeddings):
             if embedding:
                 valid_docs_and_embeddings.append((doc, embedding))
         
-        if valid_docs_and_embeddings:
-            valid_docs, valid_embeddings = zip(*valid_docs_and_embeddings)
-            data["documents_with_embeddings"] = list(valid_docs)
-            data["embeddings"] = list(valid_embeddings)
-            data["valid_document_count"] = len(valid_docs)
-            logger.info(f"成功生成 {len(valid_embeddings)} 个嵌入向量")
-        else:
-            data["documents_with_embeddings"] = []
-            data["embeddings"] = []
-            data["valid_document_count"] = 0
-            logger.warning("警告: 无法生成任何嵌入向量")
+        if not valid_docs_and_embeddings:
+            raise RuntimeError("生成嵌入向量失败：没有生成任何有效向量")
+
+        valid_docs, valid_embeddings = zip(*valid_docs_and_embeddings)
+        data["documents_with_embeddings"] = list(valid_docs)
+        data["embeddings"] = list(valid_embeddings)
+        data["valid_document_count"] = len(valid_docs)
+        logger.info(f"成功生成 {len(valid_embeddings)} 个嵌入向量")
         
         return data
 
@@ -221,14 +233,18 @@ class VectorStoreComponent(PipelineComponent):
         elif "processed_documents" in data:
             documents_to_add = data["processed_documents"]
         else:
-            logger.warning("警告: 没有要添加到向量存储的文档")
-            return data
+            raise RuntimeError("没有可写入向量库的文档")
+
+        if not documents_to_add:
+            raise RuntimeError("没有可写入向量库的文档")
         
         logger.info(f"将 {len(documents_to_add)} 个文档添加到向量存储")
         
         vm = self._get_manager(data)
         # 添加到向量存储
         doc_ids = vm.add_documents(documents_to_add)
+        if not doc_ids:
+            raise RuntimeError("向量写入失败：没有文档成功写入向量库")
         
         # 获取向量存储信息
         total_docs = vm.get_document_count()

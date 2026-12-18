@@ -196,9 +196,16 @@ class Pipeline:
                 logger.info(f"执行组件: {component.name}")
                 data = component.execute(data)
                 execution_info["components_executed"].append(component.name)
+                if data.get("pipeline_error"):
+                    break
             else:
                 logger.info(f"跳过禁用的组件: {component.name}")
         
+        # 任何组件失败都必须向上抛出，不能当作流水线执行成功
+        if data.get("pipeline_error"):
+            execution_info["success"] = False
+            raise RuntimeError(data["pipeline_error"])
+
         # 更新执行信息
         execution_info["end_data_size"] = len(str(data))
         execution_info["success"] = True

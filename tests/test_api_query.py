@@ -139,6 +139,34 @@ class TestQueryRoutes(unittest.TestCase):
         self.assertEqual(res.json()["response"], "答案")
         mock_agent.run.assert_called_once_with("问题", chat_history=None)
 
+    @patch("ragify.api.routers.query.QueryPipeline")
+    def test_query_failure_returns_500_with_detail(self, mock_pipeline_cls):
+        mock_pipeline = MagicMock()
+        mock_pipeline.run.side_effect = RuntimeError("embedding 服务 401")
+        mock_pipeline_cls.return_value = mock_pipeline
+
+        res = self.client.post(
+            f"/api/tenants/{self.tenant_id}/query",
+            json={"query": "问题"},
+            headers=self._auth(self.owner_token),
+        )
+        self.assertEqual(res.status_code, 500)
+        self.assertIn("embedding 服务 401", res.json()["detail"])
+
+    @patch("ragify.api.routers.query.AgenticRAG")
+    def test_agentic_query_failure_returns_500_with_detail(self, mock_agent_cls):
+        mock_agent = MagicMock()
+        mock_agent.run.side_effect = RuntimeError("调用模型失败")
+        mock_agent_cls.return_value = mock_agent
+
+        res = self.client.post(
+            f"/api/tenants/{self.tenant_id}/query/agentic",
+            json={"query": "问题"},
+            headers=self._auth(self.owner_token),
+        )
+        self.assertEqual(res.status_code, 500)
+        self.assertIn("调用模型失败", res.json()["detail"])
+
     def test_no_token_rejected(self):
         res = self.client.post(f"/api/tenants/{self.tenant_id}/query", json={"query": "test"})
         self.assertEqual(res.status_code, 401)
