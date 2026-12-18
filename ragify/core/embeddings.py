@@ -135,8 +135,10 @@ class EmbeddingGenerator:
 
             return result
         except Exception as e:
-            logger.exception(f"生成嵌入向量时出错")
-            return []
+            logger.exception("生成嵌入向量时出错")
+            raise RuntimeError(
+                f"生成嵌入向量失败，请检查 embedding 服务配置与 API Key: {e}"
+            ) from e
 
     def generate_single_embedding(self, text: str) -> Optional[List[float]]:
         """

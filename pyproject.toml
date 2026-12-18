@@ -24,6 +24,8 @@ dependencies = [
   "langchain-anthropic>=0.1.0",
   "faiss-cpu>=1.7.0,<1.11.0",
   "pypdf>=3.0.0",
+  # 解析 AES 加密 PDF 需要 cryptography；46+ 不再提供 macOS x86_64 wheel
+  "cryptography>=44,<46",
   "docx2txt>=0.8",
   "fastapi>=0.115.0",
   "uvicorn[standard]>=0.30.0",

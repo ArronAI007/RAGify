@@ -87,7 +87,8 @@ class PipelineComponent(ABC):
             return final_data
         except Exception as e:
             logger.exception(f"执行组件 {self.name} 时出错")
-            # 出错时返回原始数据
+            # 记录错误供上游流水线判断，同时返回原始数据保持组件隔离
+            data["pipeline_error"] = str(e)
             return data
     
     def get_info(self) -> Dict[str, Any]:

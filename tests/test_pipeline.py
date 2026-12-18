@@ -120,6 +120,33 @@ class TestRetrieverComponent(unittest.TestCase):
         )
 
 
+class BoomComponent(PipelineComponent):
+    def run(self, data):
+        raise RuntimeError("boom")
+
+
+class TestPipelineErrorPropagation(unittest.TestCase):
+    """组件失败需要记录到 pipeline_error，索引流水线需要抛错"""
+
+    def test_component_error_recorded(self):
+        comp = BoomComponent("boom")
+        result = comp.execute({"a": 1})
+        self.assertIn("boom", result["pipeline_error"])
+
+    @patch("ragify.mcp.pipelines.DocumentLoaderComponent")
+    @patch("ragify.mcp.pipelines.DocumentProcessorComponent")
+    @patch("ragify.mcp.pipelines.EmbeddingGeneratorComponent")
+    @patch("ragify.mcp.pipelines.VectorStoreComponent")
+    def test_indexing_pipeline_raises_on_component_error(self, *_):
+        from ragify.mcp.pipelines import IndexingPipeline
+
+        pipeline = IndexingPipeline()
+        pipeline.components = [BoomComponent("boom")]
+        with self.assertRaises(RuntimeError) as ctx:
+            pipeline.run({"file_paths": ["x.txt"]})
+        self.assertIn("boom", str(ctx.exception))
+
+
 class TestPipeline(unittest.TestCase):
     """测试 Pipeline 类"""
 

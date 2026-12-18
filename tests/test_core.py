@@ -165,6 +165,27 @@ class TestEmbeddingGenerator(unittest.TestCase):
             result = gen.generate_single_embedding("   ")
             self.assertIsNone(result)
 
+    @patch("ragify.core.embeddings.get_config")
+    def test_generate_embeddings_raises_on_api_error(self, mock_config):
+        mock_config.return_value = MagicMock()
+        mock_config.return_value.get.side_effect = lambda key, default=None: {
+            "embeddings.provider": "openai",
+            "embeddings.model_name": "text-embedding-3-small",
+            "embeddings.dimensions": 1536,
+        }.get(key, default)
+
+        from ragify.core.embeddings import EmbeddingGenerator
+
+        with patch.object(EmbeddingGenerator, "_initialize_embeddings") as mock_init:
+            mock_embed = MagicMock()
+            mock_embed.embed_documents.side_effect = RuntimeError("401 Unauthorized")
+            mock_init.return_value = mock_embed
+
+            gen = EmbeddingGenerator()
+            with self.assertRaises(RuntimeError) as ctx:
+                gen.generate_embeddings(["hello"])
+            self.assertIn("API Key", str(ctx.exception))
+
 
 class TestVectorStoreManager(unittest.TestCase):
     """测试 VectorStoreManager"""

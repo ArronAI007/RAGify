@@ -51,6 +51,9 @@ class IndexingPipeline(Pipeline):
         
         # 运行流水线
         result = super().run(data)
+        # 加载/嵌入等组件失败时不能静默当作成功（否则会出现“索引成功但 0 文档”）
+        if result.get("pipeline_error"):
+            raise RuntimeError(result["pipeline_error"])
         
         # 生成索引摘要
         summary = self._generate_index_summary(result)
