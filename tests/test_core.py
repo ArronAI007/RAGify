@@ -210,7 +210,7 @@ class TestDocumentLoaderErrorReporting(unittest.TestCase):
 
 
 class TestPdfLoader(unittest.TestCase):
-    """PDF 固定使用 MinerU 解析"""
+    """PDF 使用 pdftext（pypdfium2）解析"""
 
     def _fake_config(self):
         cfg = MagicMock()
@@ -221,40 +221,34 @@ class TestPdfLoader(unittest.TestCase):
         return cfg
 
     @patch("ragify.core.document_loaders.get_config")
-    def test_load_pdf_uses_mineru(self, mock_config):
+    @patch("pdftext.extraction.plain_text_output", return_value="# 标题\n正文")
+    def test_load_pdf_uses_pdftext(self, mock_plain, mock_config):
         mock_config.return_value = self._fake_config()
         from ragify.core.document_loaders import MultiModalDocumentLoader
 
-        class FakeResult:
-            def markdown(self):
-                return "# 标题\n正文"
-
-        fake_mineru = MagicMock()
-        fake_mineru.parse.return_value = FakeResult()
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
             path = f.name
         try:
-            with patch.dict(sys.modules, {"mineru": fake_mineru}):
-                docs = MultiModalDocumentLoader().load_file(path)
+            docs = MultiModalDocumentLoader().load_file(path)
             self.assertEqual(len(docs), 1)
             self.assertIn("正文", docs[0].page_content)
             self.assertEqual(docs[0].metadata["file_type"], ".pdf")
-            fake_mineru.parse.assert_called_once_with(path)
+            mock_plain.assert_called_once_with(path, sort=True)
         finally:
             os.unlink(path)
 
     @patch("ragify.core.document_loaders.get_config")
-    def test_load_pdf_requires_mineru(self, mock_config):
+    @patch("pdftext.extraction.plain_text_output", side_effect=RuntimeError("corrupt pdf"))
+    def test_load_pdf_raises_on_parse_error(self, _mock_plain, mock_config):
         mock_config.return_value = self._fake_config()
         from ragify.core.document_loaders import MultiModalDocumentLoader
 
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
             path = f.name
         try:
-            with patch.dict(sys.modules, {"mineru": None}):
-                with self.assertRaises(RuntimeError) as ctx:
-                    MultiModalDocumentLoader().load_file(path)
-            self.assertIn("MinerU", str(ctx.exception))
+            with self.assertRaises(RuntimeError) as ctx:
+                MultiModalDocumentLoader().load_file(path)
+            self.assertIn("corrupt pdf", str(ctx.exception))
         finally:
             os.unlink(path)
 

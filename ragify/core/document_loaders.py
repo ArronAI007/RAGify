@@ -126,24 +126,23 @@ class MultiModalDocumentLoader:
         return result_docs
 
     def _load_pdf(self, file_path: str) -> List[Document]:
-        """Load PDF using MinerU only."""
+        """Load PDF using pdftext (pypdfium2 backend)."""
         try:
-            from mineru import parse as mineru_parse
+            from pdftext.extraction import plain_text_output
         except ImportError as e:
             raise RuntimeError(
-                "解析 PDF 需要 MinerU，请先安装可选依赖：uv pip install -e \".[pdf]\""
+                "解析 PDF 需要 pdftext，请安装：uv pip install 'pdftext>=0.6.3' 'pypdfium2>=4.30.0'"
             ) from e
 
         try:
-            result = mineru_parse(file_path)
-            content = result.markdown()
+            content = plain_text_output(file_path, sort=True)
         except Exception as e:
-            raise RuntimeError(f"MinerU 解析 PDF 失败 {file_path}: {e}") from e
+            raise RuntimeError(f"解析 PDF 文件 {file_path} 失败: {e}") from e
 
         if not content or not content.strip():
-            raise RuntimeError(f"MinerU 未从 PDF 中提取到文本: {file_path}")
+            raise RuntimeError(f"PDF 未提取到任何文本（可能是扫描版 PDF）: {file_path}")
 
-        logger.info(f"MinerU loaded PDF: {file_path}")
+        logger.info(f"pdftext loaded PDF: {file_path}")
 
         doc = Document(
             page_content=content,

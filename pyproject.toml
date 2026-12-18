@@ -24,6 +24,8 @@ dependencies = [
   "langchain-anthropic>=0.1.0",
   "faiss-cpu>=1.7.0,<1.11.0",
   "docx2txt>=0.8",
+  "pdftext>=0.6.3",
+  "pypdfium2>=4.30.0",
   "python-pptx>=1.0.0",
   "openpyxl>=3.1.0",
   "fastapi>=0.115.0",
@@ -69,9 +71,5 @@ dev = [
   "tqdm",
   "ipython"
 ]
-pdf = [
-  "mineru>=4.0.0",
-]
-
 [project.scripts]
 ragify = "ragify.cli:ragify"
