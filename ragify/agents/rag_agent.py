@@ -120,7 +120,7 @@ class RAGAgent(RAGifyAgent):
                 return "抱歉，无法生成响应。请检查您的查询或系统配置。"
                 
         except Exception as e:
-            self.logger.error(f"RAG查询失败: {str(e)}")
+            self.logger.exception(f"RAG查询失败")
             return f"查询处理过程中发生错误: {str(e)}"
     
     def _vectorstore_info(self) -> str:
@@ -143,7 +143,7 @@ class RAGAgent(RAGifyAgent):
             return info
             
         except Exception as e:
-            self.logger.error(f"获取向量存储信息失败: {str(e)}")
+            self.logger.exception(f"获取向量存储信息失败")
             return f"获取向量存储信息过程中发生错误: {str(e)}"
     
     def invoke(self, query: str, **kwargs) -> Dict[str, Any]:
@@ -185,7 +185,7 @@ class RAGAgent(RAGifyAgent):
             return response
             
         except Exception as e:
-            self.logger.error(f"Agent执行失败: {str(e)}")
+            self.logger.exception(f"Agent执行失败")
             return {
                 "query": query,
                 "response": f"执行过程中发生错误: {str(e)}",
@@ -289,7 +289,7 @@ multimodal_query工具需要JSON格式的输入，包含'query'字段和可选�
         except json.JSONDecodeError:
             return "错误: 无效的JSON格式。请提供正确的JSON格式输入。"
         except Exception as e:
-            self.logger.error(f"多模态查询失败: {str(e)}")
+            self.logger.exception(f"多模态查询失败")
             return f"多模态查询处理过程中发生错误: {str(e)}"
     
     def invoke(self, query: str, image_urls: Optional[List[str]] = None, **kwargs) -> Dict[str, Any]:
@@ -362,7 +362,7 @@ class PipelineAgent(RAGifyAgent):
             return response
             
         except Exception as e:
-            self.logger.error(f"流水线执行失败: {str(e)}")
+            self.logger.exception(f"流水线执行失败")
             return {
                 "query": query,
                 "response": f"执行过程中发生错误: {str(e)}",

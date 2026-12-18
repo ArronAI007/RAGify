@@ -7,7 +7,7 @@ import { Database, MessageSquare, Search, TrendingUp } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getStats, getHealth, listKBs } from "@/lib/api";
+import { getStats, getHealth, listKBs, isAbortError } from "@/lib/api";
 import type { SystemStats, HealthStatus, KnowledgeBase } from "@/types";
 
 export default function DashboardPage() {
@@ -19,23 +19,42 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     async function load() {
+      setLoading(true);
+      setError(null);
       try {
+        const failed: string[] = [];
         const [kbList, s, h] = await Promise.all([
-          listKBs(tenantId),
-          getStats(tenantId).catch(() => null),
-          getHealth().catch(() => null),
+          listKBs(tenantId, signal),
+          getStats(tenantId, undefined, signal).catch((e) => {
+            if (isAbortError(e)) throw e;
+            failed.push("向量库统计");
+            return null;
+          }),
+          getHealth(signal).catch((e) => {
+            if (isAbortError(e)) throw e;
+            failed.push("服务健康状态");
+            return null;
+          }),
         ]);
+        if (signal.aborted) return;
         setKBs(kbList.knowledge_bases);
         setStats(s);
         setHealth(h);
+        if (failed.length > 0) {
+          setError(`部分数据加载失败：${failed.join("、")}`);
+        }
       } catch (e) {
+        if (isAbortError(e)) return;
         setError(e instanceof Error ? e.message : "无法连接到后端服务");
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     }
     load();
+    return () => controller.abort();
   }, [tenantId]);
 
   const totalDocs = kbs.reduce((sum, kb) => sum + (kb.doc_count ?? 0), 0);

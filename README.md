@@ -1,279 +1,206 @@
 # RAGify
 
-一个强大、灵活的多模态RAG（检索增强生成）框架，支持MCP（多组件流水线）和Agent功能，基于LangChain 1.0构建。
+一个多模态 RAG（检索增强生成）框架，支持 MCP（多组件流水线）、Agent、工作区（租户）隔离与知识库管理，后端基于 FastAPI + LangChain 1.0，自带 Next.js Web 管理界面。
 
-## 功能特性
+## 技术栈
 
-### 🔍 核心RAG功能
-- 支持多种文档格式（文本、PDF、Word、图像等）
-- 灵活的文档分块策略
-- 多种嵌入模型支持（OpenAI、HuggingFace等）
-- 多种向量数据库支持（Chroma、FAISS等）
-- 高效的相似度检索
+| 层 | 技术 |
+|---|---|
+| 后端 | Python >= 3.13、FastAPI、SQLAlchemy 2 + Alembic、SQLite（默认） |
+| RAG | LangChain 1.0.5、FAISS（默认向量库，可切 Chroma）、DashScope / OpenAI 兼容接口 |
+| 前端 | Next.js 16（App Router / Turbopack）、React 19、TypeScript、Tailwind CSS v4 |
+| 部署 | `start.sh` 一键启动 API（uvicorn，默认 8000）+ 前端（默认 3000） |
 
-### 🖼️ 多模态支持
-- 图像内容处理与OCR文本提取
-- 多模态嵌入与检索
-- 混合内容文档处理
-- 跨模态查询能力
+## 目录结构
 
-### 🔄 MCP（多组件流水线）
-- 模块化的组件设计
-- 可自定义的流水线配置
-- 内置多种预定义流水线
-- 灵活的组件组合与扩展
-
-### 🤖 Agent框架
-- 多种Agent类型（RAGAgent、MultiModalRAGAgent、PipelineAgent）
-- 丰富的内置工具集
-- Agent注册与管理
-- 支持工具调用和会话管理
-
-### ⚙️ 灵活配置
-- YAML格式配置文件
-- 环境变量支持
-- 运行时配置覆盖
-- 组件级配置自定义
-
+```
+ragify/                 Python 包
+  api/                  FastAPI 应用、路由、依赖、索引任务状态
+  core/                 配置、向量库、embedding、LLM、文档解析、安全、各 Manager
+  mcp/                  流水线与组件（Indexing/Query Pipeline）
+  agentic/              Agentic RAG（function calling + 工具）
+  agents/               传统 Agent 与工具集
+  db/                   SQLAlchemy 模型与会话
+  cli/                  `ragify` 命令行
+  mcp_server/           MCP stdio server
+frontend/               Next.js 前端
+alembic/                数据库迁移脚本
+config/config.yaml      运行配置
+examples/               使用示例
+tests/                  后端测试（unittest 风格）
+start.sh                一键启动脚本
+```
 
 ## 快速开始
 
-### 1. 安装依赖
+### 1. 环境要求
 
-RAGify使用`uv`进行依赖管理，确保你已经安装了uv：
+- Python >= 3.13、[uv](https://docs.astral.sh/uv/)
+- Node.js >= 20.9（前端使用 Next.js 16）
+
+### 2. 安装依赖
 
 ```bash
-# 安装uv（如果尚未安装）
-pip install uv
-
-# 使用uv安装项目依赖
+# 后端（在项目根目录）
 uv venv
-uv pip install -e .
+uv pip install -e .            # 运行所需依赖
+uv pip install -e ".[dev]"     # 开发/测试依赖（pytest、black 等）
+
+# 前端
+cd frontend && npm install && cd ..
 ```
 
-### 2. 配置环境
-
-创建并编辑配置文件：
+### 3. 配置
 
 ```bash
-cp config/config.yaml.example config/config.yaml
+cp .env.example .env
+# config/config.yaml 已随仓库提供默认配置，可按需直接编辑
 ```
 
-根据你的环境修改配置文件，主要配置项包括：
+`.env` 至少需要配置模型服务 API Key：
 
-- LLM配置（OpenAI API密钥等）
-- 嵌入模型配置
-- 向量数据库配置
-- 多模态处理配置
+- `DASHSCOPE_API_KEY`：默认配置（DashScope 兼容模式）使用
+- `OPENAI_API_KEY`：`DASHSCOPE_API_KEY` 未设置时的回退
+- `RAGIFY_JWT_SECRET`：JWT 签名密钥。不配置时会生成进程内临时密钥，**重启后所有登录状态失效**；生产环境务必固定
+- `RAGIFY_DATABASE_URL`：数据库连接串，默认 `sqlite:///vectorstore/ragify.db`
+- `RAGIFY_FRONTEND_URL`：前端地址，用于拼接邀请链接，默认 `http://localhost:3000`
+- `SMTP_*`：邀请/通知邮件发送配置（可选）
+- `RAGIFY_MCP_TOKEN`：MCP server 启动时使用的登录 token（通过 `/api/auth/login` 获取）
 
-### 3. 运行示例
+### 4. 启动
+
+一键脚本会检查虚拟环境/依赖/前端 `node_modules`、执行数据库迁移，并后台启动 API 与前端：
 
 ```bash
-# 基础RAG示例
-python examples/basic_rag_example.py
-
-# 多模态RAG示例
-python examples/multimodal_rag_example.py
-
-# Agent示例
-python examples/agent_example.py
+./start.sh            # 启动（前端 dev 模式，按需编译，适合改代码）
+./start.sh prod       # 启动（前端生产模式，先 next build 再 next start，访问更快）
+./start.sh status     # 查看运行状态
+./start.sh restart    # 重启
+./start.sh stop       # 停止
 ```
 
-## 使用指南
+- 前端：http://localhost:3000
+- API 文档（Swagger）：http://localhost:8000/docs
+- 自定义端口：`PORT=3001 API_PORT=8001 ./start.sh`
+- 日志：`.run/api.log`、`.run/frontend.log`
 
-### 基础RAG用法
+手动启动方式：
 
-```python
-from ragify.mcp import IndexingPipeline, QueryPipeline
+```bash
+# 后端
+.venv/bin/python -m alembic upgrade head
+.venv/bin/python -m uvicorn ragify.api.main:app --host 0.0.0.0 --port 8000
 
-# 1. 索引文档
-index_pipeline = IndexingPipeline()
-index_result = index_pipeline.run({
-    "directory_path": "./your_documents",
-    "clear_vectorstore": True
-})
-
-# 2. 执行查询
-query_pipeline = QueryPipeline()
-result = query_pipeline.run({"query": "你的问题"})
-print(result["response"])
+# 前端
+cd frontend
+npm run dev            # 开发模式
+npm run build && npm run start -- -p 3000   # 生产模式
 ```
 
-### 使用Agent
+## 配置说明（`config/config.yaml`）
 
-```python
-from ragify.agents import RAGAgent, get_default_tools
-
-# 创建带工具的RAGAgent
-agent = RAGAgent(tools=get_default_tools())
-
-# 提问
-response = agent.ask("你的问题")
-print(response)
-```
-
-### 多模态处理
-
-```python
-from ragify.mcp import MultiModalIndexingPipeline, MultiModalQueryPipeline
-
-# 索引多模态内容
-mm_indexer = MultiModalIndexingPipeline()
-mm_indexer.run({"directory_path": "./multimodal_documents"})
-
-# 执行多模态查询
-mm_query = MultiModalQueryPipeline()
-result = mm_query.run({"query": "描述图像中的内容"})
-```
-
-## 配置详解
-
-配置文件采用YAML格式，主要配置项包括：
-
-### 基本配置
+主要配置项（完整内容见 `config/config.yaml`）：
 
 ```yaml
-basic:
+base:
   project_name: "RAGify"
   log_level: "INFO"
-  debug: false
-```
+  data_dir: "./data"
+  output_dir: "./output"
 
-### LLM配置
-
-```yaml
 llm:
-  provider: "openai"  # 可选: openai, anthropic
-  model: "gpt-4o"
+  provider: "dashscope"            # dashscope / openai / anthropic
+  model_name: "deepseek-v3.2"
+  base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
   temperature: 0.7
-  max_tokens: 2048
-  api_key_env: "OPENAI_API_KEY"  # 环境变量名
-```
+  max_tokens: 1024
+  api_key_env: "DASHSCOPE_API_KEY"
 
-### 嵌入模型配置
-
-```yaml
 embeddings:
-  provider: "openai"  # 可选: openai, huggingface
-  model: "text-embedding-3-small"
-  dimensions: 1536
-  api_key_env: "OPENAI_API_KEY"
-```
+  provider: "dashscope"
+  model_name: "text-embedding-v4"
+  base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  dimensions: 1024
+  api_key_env: "DASHSCOPE_API_KEY"
 
-### 向量数据库配置
-
-```yaml
 vectorstore:
-  type: "chromadb"  # 可选: chromadb, faiss
+  type: "faiss"                    # faiss / chromadb
   persist_directory: "./vectorstore"
-  collection_name: "default"
-```
+  collection_name: "ragify_documents"
 
-### 多模态配置
+retrieval:
+  k: 3
+  score_threshold: 0.7             # 按“相似度分数（越高越相关）”过滤
+  chunk_size: 1000
+  chunk_overlap: 100
 
-```yaml
-multimodal:
+agentic:
   enabled: true
-  ocr_enabled: true
-  image_processing:
-    enabled: true
-    max_size: 1024
+  max_iterations: 8
+  tools: [retrieve_docs, calculator]      # 可选: retrieve_docs, calculator, index_directory, list_files
+  skills: [summarization, data_extraction]
+  reflection: false
 ```
 
-## 高级功能
+说明：
 
-### 自定义组件
+- 通过 API 创建的知识库，向量索引按 `vectorstore/{tenant_id}/{kb_id}/` 拆分存放；每个请求显式传入知识库目录，不再依赖全局配置。
+- `retrieval.score_threshold` 以相似度（越大越相关，范围 `[0, 1]`）为准，FAISS 的平方 L2 距离会先换算成相似度再过滤。
+- 除 FAISS 外也支持 ChromaDB（需安装 `[vectorstores]` 额外依赖）。
 
-你可以继承基础组件类来创建自定义组件：
+## Web/API 功能概览
 
-```python
-from ragify.mcp import PipelineComponent
+- 认证：注册/登录（JWT，httpOnly Cookie）、工作区（租户）与成员/邀请管理、角色权限（OWNER / ADMIN / EDITOR / DATASET_OPERATOR / NORMAL）
+- 知识库：创建/删除、上传文档（`POST /api/tenants/{tenant_id}/index` 由前端上传代理写入 `data/{kb_id}/`）
+- **索引任务异步化**：
+  - `POST /api/tenants/{tenant_id}/index` 立即返回 `202` 和 `job_id`；同一知识库已有索引任务时返回 `409`
+  - `GET /api/tenants/{tenant_id}/index/status?kb_id=...&job_id=...` 查询任务状态（`running / succeeded / failed` / 无任务时 `idle`）
+  - 索引期间对该知识库的其他写操作返回 `409`
+  - 任务状态保存在当前 API 进程内存中，重启后不保留（多进程/多实例部署需改为 Redis 等外部存储）
+- 文档与分块：列表、删除、查看分块、编辑分块（更新后重新嵌入并保存）
+- 问答：标准 RAG 查询与 Agentic RAG 查询（多轮工具调用、引用来源）
+- MCP 流水线：`IndexingPipeline` / `QueryPipeline` / 多模态流水线
+- MCP stdio server：`python -m ragify.mcp_server.server`
 
-class MyCustomComponent(PipelineComponent):
-    def __init__(self, config=None):
-        super().__init__(config)
-    
-    def process(self, data):
-        # 实现自定义处理逻辑
-        processed_data = {"processed": "your custom processing"}
-        return processed_data
-```
-
-### 创建自定义Agent
-
-```python
-from ragify.agents import RAGifyAgent, agent_registry
-
-@agent_registry.register("my_custom_agent")
-class MyCustomAgent(RAGifyAgent):
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-    
-    def ask(self, query):
-        # 自定义提问逻辑
-        return "Custom response to: " + query
-```
-
-### 创建自定义工具
-
-```python
-from ragify.agents import RAGifyTool
-
-def my_custom_tool_function(param1, param2):
-    """自定义工具函数的文档字符串"""
-    return f"Result of {param1} and {param2}"
-
-# 创建自定义工具
-my_tool = RAGifyTool(
-    name="my_custom_tool",
-    func=my_custom_tool_function,
-    description="这是一个自定义工具",
-    params_schema={
-        "param1": {"type": "string", "description": "第一个参数"},
-        "param2": {"type": "string", "description": "第二个参数"}
-    }
-)
-```
-
-## 依赖项
-
-- Python 3.10+
-- LangChain 1.0+
-- OpenAI SDK (可选，用于OpenAI模型)
-- Anthropic SDK (可选，用于Claude模型)
-- ChromaDB
-- FAISS
-- Pillow (用于图像处理)
-- pytesseract (用于OCR)
-- PyYAML (用于配置文件)
-- Pydantic (用于数据验证)
-
-## 开发指南
-
-### 安装开发依赖
+## CLI 与示例
 
 ```bash
-uv pip install -e "[dev]"
+# CLI（安装后可用）
+ragify --help
+ragify index ./examples/sample_data --clear
+ragify query "什么是RAG系统？"
+ragify stats
+ragify agent "你的任务"
 ```
 
-### 运行测试
+示例脚本见 `examples/`（需要可用的模型 API Key）：
 
 ```bash
-pytest tests/
+.venv/bin/python examples/basic_rag_example.py
+.venv/bin/python examples/multimodal_rag_example.py
+.venv/bin/python examples/agent_example.py
 ```
 
-### 代码风格
-
-项目使用black和isort进行代码格式化：
+## 测试与代码检查
 
 ```bash
-black ragify/
-examples/
-tests/
-isort ragify/
-examples/
-tests/
+# 后端全量测试
+uv pip install -e ".[dev]"
+.venv/bin/python -m unittest discover -s tests -p "test_*.py"
+# 或 pytest tests/ -q
+
+# 前端
+cd frontend
+npm run lint
+npx tsc --noEmit
+npm run build
 ```
+
+## 开发说明
+
+- 数据库迁移：修改 `ragify/db/models.py` 后执行 `alembic revision --autogenerate -m "..."` 与 `alembic upgrade head`。
+- 上传统一由 Next.js 代理路由完成（`frontend/src/app/api/upload/route.ts`），默认限制单文件 50MB、单次 20 个文件、请求总大小 100MB。
+- 代码风格：超过 72 字节的密码会被 bcrypt 拒绝；后端可使用 `black` / `isort` 格式化。
 
 ## 许可证
 
@@ -281,10 +208,4 @@ MIT License
 
 ## 贡献
 
-欢迎贡献代码！请遵循以下步骤：
-
-1. Fork 项目
-2. 创建你的特性分支 (`git checkout -b feature/amazing-feature`)
-3. 提交你的更改 (`git commit -m 'Add some amazing feature'`)
-4. 推送到分支 (`git push origin feature/amazing-feature`)
-5. 打开一个Pull Request
+欢迎提交 issue 与 pull request，提交前请确保后端测试与前端 lint/类型检查通过。

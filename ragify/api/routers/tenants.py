@@ -1,3 +1,4 @@
+import logging
 import os
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,6 +16,8 @@ from ...core.invitation_manager import InvitationManager
 from ...core.mailer import send_invitation_email
 from ...core.tenant_manager import Membership, Tenant, VALID_ROLES, TenantManager
 from ...core.user_manager import User, UserManager
+
+logger = logging.getLogger("ragify.api.routers.tenants")
 
 router = APIRouter()
 
@@ -150,6 +153,7 @@ def create_invitation(
     try:
         send_invitation_email(invitation.email, tenant.name, current_user.name, invite_url)
     except Exception as e:
+        logger.exception("发送邀请邮件失败")
         # 发信失败时把刚建的邀请撤销掉，避免留下一个"看起来 pending、其实
         # 邮件从没发出去"的幽灵邀请记录——调用方已经收到 400 说明失败了，
         # 数据库里不该假装邀请还在等待处理。

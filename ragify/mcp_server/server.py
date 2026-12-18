@@ -5,6 +5,7 @@ Entry point: python -m ragify.mcp_server.server
 """
 
 import json
+import logging
 import os
 import sys
 from typing import Any
@@ -16,6 +17,8 @@ from ..core.kb_manager import KBManager
 from ..core.security import decode_access_token
 from ..core.tenant_manager import TenantManager
 from ..core.user_manager import UserManager
+
+logger = logging.getLogger("ragify.mcp_server")
 
 
 def _resolve_mcp_tenant_id(
@@ -140,15 +143,15 @@ def _call_tool(name: str, arguments: dict, tenant_id: str) -> Any:
         query = arguments.get("query", "")
         kb_id = arguments.get("kb_id")
         try:
-            from ..api.dependencies import KB_LOCK, resolve_kb_path
+            from ..api.dependencies import resolve_kb_path
             manager = KBManager()
-            with KB_LOCK:
-                resolve_kb_path(manager, kb_id, tenant_id)
+            persist_directory = resolve_kb_path(manager, kb_id, tenant_id)
             from ..agentic.agent import AgenticRAG
-            agent = AgenticRAG(kb_id=kb_id)
+            agent = AgenticRAG(kb_id=kb_id, persist_directory=persist_directory)
             result = agent.run(query)
             return result.get("response", "")
         except Exception as e:
+            logger.exception("MCP 工具 %s 调用失败", name)
             return f"Tool error: {e}"
     elif name == "ragify_list_kbs":
         manager = KBManager()

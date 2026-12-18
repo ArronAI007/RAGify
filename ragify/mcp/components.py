@@ -7,6 +7,7 @@ from ..core import (
     MultiModalEmbeddingGenerator,
     VectorStoreManager
 )
+from ..core.vectorstores import get_vectorstore_manager
 from ..config import get_config
 import os
 import logging
@@ -193,7 +194,15 @@ class VectorStoreComponent(PipelineComponent):
     """
     
     def _setup(self) -> None:
-        self.vectorstore_manager = VectorStoreManager()
+        self._manager = None
+        self._manager_path = None
+
+    def _get_manager(self, data: Dict[str, Any]) -> VectorStoreManager:
+        path = data.get("persist_directory")
+        if self._manager is None or self._manager_path != path:
+            self._manager = get_vectorstore_manager(path)
+            self._manager_path = path
+        return self._manager
     
     def run(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -217,16 +226,17 @@ class VectorStoreComponent(PipelineComponent):
         
         logger.info(f"将 {len(documents_to_add)} 个文档添加到向量存储")
         
+        vm = self._get_manager(data)
         # 添加到向量存储
-        doc_ids = self.vectorstore_manager.add_documents(documents_to_add)
+        doc_ids = vm.add_documents(documents_to_add)
         
         # 获取向量存储信息
-        total_docs = self.vectorstore_manager.get_document_count()
+        total_docs = vm.get_document_count()
         
         data["vectorstore_info"] = {
             "added_count": len(doc_ids),
             "total_count": total_docs,
-            "store_type": self.vectorstore_manager.vectorstore_type
+            "store_type": vm.vectorstore_type
         }
         
         logger.info(f"成功添加 {len(doc_ids)} 个文档到向量存储，当前总文档数: {total_docs}")
@@ -237,7 +247,7 @@ class VectorStoreComponent(PipelineComponent):
         # 检查是否需要清空向量存储
         if data.get("clear_vectorstore", False):
             logger.info("清空向量存储")
-            self.vectorstore_manager.clear()
+            self._get_manager(data).clear()
         
         return data
 
@@ -248,8 +258,16 @@ class RetrieverComponent(PipelineComponent):
     """
     
     def _setup(self) -> None:
-        self.vectorstore_manager = VectorStoreManager()
+        self._manager = None
+        self._manager_path = None
         self.config = get_config()
+
+    def _get_manager(self, data: Dict[str, Any]) -> VectorStoreManager:
+        path = data.get("persist_directory")
+        if self._manager is None or self._manager_path != path:
+            self._manager = get_vectorstore_manager(path)
+            self._manager_path = path
+        return self._manager
     
     def run(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -268,13 +286,18 @@ class RetrieverComponent(PipelineComponent):
         
         query = data["query"]
         k = data.get("k", self.config.get("retrieval.k", 3))
-        score_threshold = data.get("score_threshold", self.config.get("retrieval.score_threshold"))
+        score_threshold = data.get("score_threshold")
+        if score_threshold is None:
+            # data 里显式带 score_threshold: None（比如前端未指定阈值时后端
+            # 序列化出来的）不能当成"已设置"，否则默认配置的阈值永远不会生效。
+            score_threshold = self.config.get("retrieval.score_threshold")
         
         logger.info(f"执行检索: '{query}'，k={k}")
         
+        vm = self._get_manager(data)
         # 执行检索
         if score_threshold is not None:
-            results_with_scores = self.vectorstore_manager.similarity_search_with_score(
+            results_with_scores = vm.similarity_search_with_score(
                 query=query,
                 k=k,
                 score_threshold=score_threshold
@@ -293,7 +316,7 @@ class RetrieverComponent(PipelineComponent):
             data["retrieval_scores"] = scores
         else:
             # 不带分数的检索
-            retrieved_docs = self.vectorstore_manager.similarity_search(
+            retrieved_docs = vm.similarity_search(
                 query=query,
                 k=k
             )

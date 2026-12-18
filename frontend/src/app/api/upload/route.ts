@@ -9,6 +9,10 @@ const ALLOWED_EXTENSIONS = new Set([
   ".csv", ".json", ".xml", ".pptx", ".xlsx",
 ]);
 
+const MAX_FILES = 20;
+const MAX_FILE_SIZE = 50 * 1024 * 1024;
+const MAX_TOTAL_SIZE = 100 * 1024 * 1024;
+
 function isAllowed(filename: string): boolean {
   const ext = path.extname(filename).toLowerCase();
   return ALLOWED_EXTENSIONS.has(ext);
@@ -22,6 +26,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "未登录" }, { status: 401 });
   }
 
+  const contentLength = Number(req.headers.get("content-length") || "0");
+  if (contentLength > MAX_TOTAL_SIZE) {
+    return NextResponse.json(
+      { error: "上传内容过大（单次最多 100MB）" },
+      { status: 413 }
+    );
+  }
+
   try {
     const formData = await req.formData();
     const entries = formData.getAll("files");
@@ -31,6 +43,20 @@ export async function POST(req: NextRequest) {
         { error: "未选择任何文件" },
         { status: 400 }
       );
+    }
+    if (entries.length > MAX_FILES) {
+      return NextResponse.json(
+        { error: `一次最多上传 ${MAX_FILES} 个文件` },
+        { status: 400 }
+      );
+    }
+    for (const entry of entries) {
+      if (entry instanceof File && entry.size > MAX_FILE_SIZE) {
+        return NextResponse.json(
+          { error: `文件过大（单文件最大 50MB）: ${entry.name}` },
+          { status: 413 }
+        );
+      }
     }
 
     const dataRoot = path.resolve(process.cwd(), "..", "data");

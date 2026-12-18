@@ -2,11 +2,21 @@ import os
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import KB_LOCK, PROJECT_ROOT, get_kb_manager, resolve_kb_path, require_membership, require_role
+from ..dependencies import (
+    PROJECT_ROOT,
+    get_kb_lock,
+    get_kb_manager,
+    kb_write_lock,
+    resolve_kb_id,
+    resolve_kb_path,
+    require_membership,
+    require_role,
+)
+from ..index_jobs import get_job, get_latest_job, start_index_job
 from ..schemas import ClearIndexRequest, DeleteDocRequest, IndexRequest, UpdateChunkRequest
 from ...core.kb_manager import KBManager
 from ...core.tenant_manager import Membership
-from ...core.vectorstores import VectorStoreManager
+from ...core.vectorstores import get_vectorstore_manager
 from ...config import get_config
 from ...mcp import IndexingPipeline
 
@@ -15,37 +25,84 @@ router = APIRouter()
 _DATASET_ROLES = ("OWNER", "ADMIN", "EDITOR", "DATASET_OPERATOR")
 
 
-@router.post("/api/tenants/{tenant_id}/index")
+def _kb_data_dir(kb_id: str) -> str:
+    return os.path.join(PROJECT_ROOT, "data", kb_id)
+
+
+def _validate_within(base_dir: str, path: str) -> None:
+    """限制索引/删除的路径必须落在知识库自己的数据目录内。"""
+    base_real = os.path.realpath(base_dir)
+    path_real = os.path.realpath(path)
+    if path_real != base_real and not path_real.startswith(base_real + os.sep):
+        raise ValueError(f"路径不在知识库数据目录内: {path}")
+
+
+@router.post("/api/tenants/{tenant_id}/index", status_code=202)
 def index_documents(
     tenant_id: str,
     body: IndexRequest,
     membership: Membership = Depends(require_role(*_DATASET_ROLES)),
     manager: KBManager = Depends(get_kb_manager),
 ) -> dict:
-    with KB_LOCK:
-        try:
-            resolve_kb_path(manager, body.kb_id, tenant_id)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        pipeline = IndexingPipeline()
+    try:
+        kb_id = resolve_kb_id(manager, body.kb_id, tenant_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
+    kb_data_dir = _kb_data_dir(kb_id)
     payload: dict = {}
-    if body.directory_path:
-        payload["directory_path"] = body.directory_path
-    elif body.file_paths:
-        payload["file_paths"] = body.file_paths
-    elif body.kb_id:
-        kb_data_dir = os.path.join(PROJECT_ROOT, "data", body.kb_id)
-        if os.path.isdir(kb_data_dir):
+    try:
+        if body.directory_path:
+            _validate_within(kb_data_dir, body.directory_path)
+            payload["directory_path"] = body.directory_path
+        elif body.file_paths:
+            for path in body.file_paths:
+                _validate_within(kb_data_dir, path)
+            payload["file_paths"] = body.file_paths
+        elif body.kb_id and os.path.isdir(kb_data_dir):
             payload["directory_path"] = kb_data_dir
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    try:
+        persist_directory = resolve_kb_path(manager, kb_id, tenant_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    payload["persist_directory"] = persist_directory
 
     if body.clear_vectorstore is not None:
         payload["clear_vectorstore"] = body.clear_vectorstore
     elif payload.get("directory_path"):
         payload["clear_vectorstore"] = True
 
-    result = pipeline.run(payload)
-    return {"indexing_summary": result.get("indexing_summary", {})}
+    def _run() -> dict:
+        pipeline = IndexingPipeline()
+        with get_kb_lock(kb_id):
+            return pipeline.run(payload)
+
+    job = start_index_job(tenant_id, kb_id, _run)
+    if job is None:
+        raise HTTPException(status_code=409, detail="该知识库正在索引中，请稍后再试")
+    return job.to_dict()
+
+
+@router.get("/api/tenants/{tenant_id}/index/status")
+def index_status(
+    tenant_id: str,
+    kb_id: str | None = None,
+    job_id: str | None = None,
+    membership: Membership = Depends(require_membership),
+    manager: KBManager = Depends(get_kb_manager),
+) -> dict:
+    try:
+        kb_id = resolve_kb_id(manager, kb_id, tenant_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    job = get_job(job_id, tenant_id, kb_id) if job_id else get_latest_job(tenant_id, kb_id)
+    if job is None:
+        return {"status": "idle"}
+    return job.to_dict()
 
 
 @router.delete("/api/tenants/{tenant_id}/index")
@@ -55,14 +112,15 @@ def clear_index(
     membership: Membership = Depends(require_role(*_DATASET_ROLES)),
     manager: KBManager = Depends(get_kb_manager),
 ) -> dict:
-    with KB_LOCK:
-        try:
-            resolve_kb_path(manager, body.kb_id, tenant_id)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        vm = VectorStoreManager()
+    try:
+        kb_id = resolve_kb_id(manager, body.kb_id, tenant_id)
+        persist_directory = resolve_kb_path(manager, kb_id, tenant_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    vm = get_vectorstore_manager(persist_directory)
 
-    vm.clear()
+    with kb_write_lock(kb_id):
+        vm.clear()
     return {"success": True}
 
 
@@ -73,21 +131,18 @@ def get_stats(
     membership: Membership = Depends(require_membership),
     manager: KBManager = Depends(get_kb_manager),
 ) -> dict:
-    with KB_LOCK:
-        try:
-            resolve_kb_path(manager, kb_id, tenant_id)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        cfg = get_config()
-        vm = VectorStoreManager()
-        store_type = cfg.get("vectorstore.type", "unknown")
-        collection_name = cfg.get("vectorstore.collection_name", "")
-        persist_directory = cfg.get("vectorstore.persist_directory", "")
+    try:
+        persist_directory = resolve_kb_path(manager, kb_id, tenant_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    cfg = get_config()
+    vm = get_vectorstore_manager(persist_directory)
+    store_type = cfg.get("vectorstore.type", "unknown")
+    collection_name = cfg.get("vectorstore.collection_name", "")
 
     return {
         "store_type": store_type,
         "collection_name": collection_name,
-        "persist_directory": persist_directory,
         "doc_count": vm.get_document_count(),
     }
 
@@ -99,12 +154,11 @@ def list_documents(
     membership: Membership = Depends(require_membership),
     manager: KBManager = Depends(get_kb_manager),
 ) -> dict:
-    with KB_LOCK:
-        try:
-            resolve_kb_path(manager, kb_id, tenant_id)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        vm = VectorStoreManager()
+    try:
+        persist_directory = resolve_kb_path(manager, kb_id, tenant_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    vm = get_vectorstore_manager(persist_directory)
 
     sources = vm.get_sources()
     return {"documents": sources, "total": len(sources)}
@@ -121,21 +175,26 @@ def delete_document(
     if not source:
         raise HTTPException(status_code=400, detail="缺少 source 参数")
 
-    with KB_LOCK:
-        try:
-            resolve_kb_path(manager, body.kb_id, tenant_id)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        vm = VectorStoreManager()
+    try:
+        persist_directory = resolve_kb_path(manager, body.kb_id, tenant_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    vm = get_vectorstore_manager(persist_directory)
 
     deleted = False
-    candidates = [source, os.path.join(PROJECT_ROOT, "data", body.kb_id, os.path.basename(source))]
-    for candidate in candidates:
-        if os.path.isfile(candidate):
-            os.remove(candidate)
-            deleted = True
+    kb_data_dir = _kb_data_dir(body.kb_id)
+    candidates = [source, os.path.join(kb_data_dir, os.path.basename(source))]
+    with kb_write_lock(body.kb_id):
+        for candidate in candidates:
+            try:
+                _validate_within(kb_data_dir, candidate)
+            except ValueError:
+                continue
+            if os.path.isfile(candidate):
+                os.remove(candidate)
+                deleted = True
 
-    removed = vm.delete_by_source(source)
+        removed = vm.delete_by_source(source)
     return {"success": True, "deleted": deleted, "chunks_removed": removed}
 
 
@@ -150,12 +209,11 @@ def list_chunks(
     if not source.strip():
         raise HTTPException(status_code=400, detail="缺少 source 参数")
 
-    with KB_LOCK:
-        try:
-            resolve_kb_path(manager, kb_id, tenant_id)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        vm = VectorStoreManager()
+    try:
+        persist_directory = resolve_kb_path(manager, kb_id, tenant_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    vm = get_vectorstore_manager(persist_directory)
 
     chunks = vm.get_chunks_by_source(source)
     return {"chunks": chunks, "total": len(chunks)}
@@ -171,12 +229,13 @@ def update_chunk(
     if not body.chunk_id:
         raise HTTPException(status_code=400, detail="缺少 chunk_id 参数")
 
-    with KB_LOCK:
-        try:
-            resolve_kb_path(manager, body.kb_id, tenant_id)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        vm = VectorStoreManager()
+    try:
+        kb_id = resolve_kb_id(manager, body.kb_id, tenant_id)
+        persist_directory = resolve_kb_path(manager, kb_id, tenant_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    vm = get_vectorstore_manager(persist_directory)
 
-    ok = vm.update_chunk_content(body.chunk_id, body.content)
+    with kb_write_lock(kb_id):
+        ok = vm.update_chunk_content(body.chunk_id, body.content)
     return {"success": ok}

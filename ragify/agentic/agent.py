@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 
 from ..config import get_config
 from ..core.language_models import LanguageModelManager
-from ..core.vectorstores import VectorStoreManager
+from ..core.vectorstores import get_vectorstore_manager
 from .skills import SkillRegistry
 
 logger = logging.getLogger("ragify.agentic.agent")
@@ -36,13 +36,18 @@ def _tool_to_function_def(tool: dict) -> dict:
 # ── Default tools ───────────────────────────────────────────────────
 
 
-def _retrieve_docs(query: str, kb_id: str | None = None, sink: list[dict] | None = None) -> str:
+def _retrieve_docs(
+    query: str,
+    kb_id: str | None = None,
+    sink: list[dict] | None = None,
+    persist_directory: str | None = None,
+) -> str:
     """Search the vector store for relevant documents, filtered by the configured score threshold.
 
     Real source metadata and relevance scores are appended to `sink` (when given) so the
     caller can report accurate citations instead of guessing from the query text.
     """
-    vm = VectorStoreManager()
+    vm = get_vectorstore_manager(persist_directory)
     cfg = get_config()
     k = cfg.get("retrieval.k", 3)
     score_threshold = cfg.get("retrieval.score_threshold")
@@ -122,13 +127,19 @@ def _calculator(expression: str) -> str:
         return f"{expression} = {result}"
     except SyntaxError:
         return f"语法错误: 无法解析表达式 '{expression}'"
-    except Exception as e:
+    except (ZeroDivisionError, OverflowError, TypeError) as e:
         return f"计算失败: {str(e)}"
 
 
-def _index_directory(directory_path: str, clear_existing: bool = False) -> str:
+def _index_directory(
+    directory_path: str,
+    clear_existing: bool = False,
+    persist_directory: str | None = None,
+) -> str:
     from ..agents.tools import IndexingTool
-    return IndexingTool.index_directory(directory_path, clear_existing)
+    return IndexingTool.index_directory(
+        directory_path, clear_existing, persist_directory=persist_directory
+    )
 
 
 def _list_files(directory: str, pattern: str | None = None) -> str:
@@ -136,7 +147,11 @@ def _list_files(directory: str, pattern: str | None = None) -> str:
     return FileManagementTool.list_files(directory, pattern)
 
 
-def _all_tool_defs(kb_id: str | None, sources_sink: list[dict] | None) -> dict[str, dict]:
+def _all_tool_defs(
+    kb_id: str | None,
+    sources_sink: list[dict] | None,
+    persist_directory: str | None = None,
+) -> dict[str, dict]:
     """Build the full catalogue of tools the agent can be given, keyed by name."""
     return {
         "retrieve_docs": {
@@ -152,7 +167,9 @@ def _all_tool_defs(kb_id: str | None, sources_sink: list[dict] | None) -> dict[s
                 },
                 "required": ["query"],
             },
-            "handler": lambda query: _retrieve_docs(query, kb_id, sink=sources_sink),
+            "handler": lambda query: _retrieve_docs(
+                query, kb_id, sink=sources_sink, persist_directory=persist_directory
+            ),
         },
         "calculator": {
             "name": "calculator",
@@ -184,7 +201,7 @@ def _all_tool_defs(kb_id: str | None, sources_sink: list[dict] | None) -> dict[s
                 "required": ["directory_path"],
             },
             "handler": lambda directory_path, clear_existing=False: _index_directory(
-                directory_path, clear_existing
+                directory_path, clear_existing, persist_directory=persist_directory
             ),
         },
         "list_files": {
@@ -204,12 +221,14 @@ def _all_tool_defs(kb_id: str | None, sources_sink: list[dict] | None) -> dict[s
 
 
 def get_agentic_tools(
-    kb_id: str | None = None, sources_sink: list[dict] | None = None
+    kb_id: str | None = None,
+    sources_sink: list[dict] | None = None,
+    persist_directory: str | None = None,
 ) -> list[dict]:
     """Assemble the tool set available to the agent, per `agentic.tools` config."""
     cfg = get_config()
     enabled_names = cfg.get("agentic.tools") or ["retrieve_docs", "calculator"]
-    catalogue = _all_tool_defs(kb_id, sources_sink)
+    catalogue = _all_tool_defs(kb_id, sources_sink, persist_directory)
     return [catalogue[name] for name in enabled_names if name in catalogue]
 
 
@@ -248,11 +267,15 @@ class AgenticRAG:
         kb_id: str | None = None,
         tools: list[dict] | None = None,
         max_iterations: int | None = None,
+        persist_directory: str | None = None,
     ):
         cfg = get_config()
         self.kb_id = kb_id
+        self.persist_directory = persist_directory
         self.retrieved_sources: list[dict] = []
-        self.tools = tools or get_agentic_tools(kb_id, sources_sink=self.retrieved_sources)
+        self.tools = tools or get_agentic_tools(
+            kb_id, sources_sink=self.retrieved_sources, persist_directory=persist_directory
+        )
         self.max_iterations = max_iterations or cfg.get("agentic.max_iterations", MAX_ITERATIONS)
         self.tool_map = {t["name"]: t["handler"] for t in self.tools}
         self.tool_schemas = [_tool_to_function_def(t) for t in self.tools]
@@ -298,7 +321,7 @@ class AgenticRAG:
                     tools=self.tool_schemas if self.tool_schemas else None,
                 )
             except Exception as e:
-                logger.error(f"LLM call failed at iteration {iteration}: {e}")
+                logger.exception(f"LLM call failed at iteration {iteration}")
                 return {
                     "response": f"调用模型失败: {e}",
                     "tool_calls": tool_call_log,
@@ -347,6 +370,7 @@ class AgenticRAG:
                         result = self.tool_map[name](**args)
                         entry["output"] = str(result)
                     except Exception as e:
+                        logger.exception(f"工具 {name} 执行出错")
                         entry["output"] = f"工具执行错误: {e}"
                 else:
                     entry["output"] = f"未知工具: {name}"
@@ -380,5 +404,5 @@ class AgenticRAG:
             revised = (getattr(response, "content", "") or "").strip()
             return revised or draft_answer
         except Exception as e:
-            logger.warning(f"Reflection step failed, keeping draft answer: {e}")
+            logger.warning(f"Reflection step failed, keeping draft answer: {e}", exc_info=True)
             return draft_answer

@@ -27,7 +27,7 @@ class FileManagementTool:
             output_dir = config.get("base.output_dir", "./output")
             # 返回最宽松的边界：项目根目录（包含 data 和 output）
             return os.path.abspath(os.path.join(data_dir, ".."))
-        except Exception:
+        except (OSError, TypeError, ValueError):
             return os.path.abspath(".")
 
     @staticmethod
@@ -166,13 +166,18 @@ class IndexingTool:
     """
     
     @staticmethod
-    def index_directory(directory_path: str, clear_existing: bool = False) -> str:
+    def index_directory(
+        directory_path: str,
+        clear_existing: bool = False,
+        persist_directory: str | None = None,
+    ) -> str:
         """
         索引指定目录中的文档
         
         Args:
             directory_path: 目录路径
             clear_existing: 是否清空现有索引
+            persist_directory: 目标知识库的向量库目录（不传则用全局配置）
             
         Returns:
             索引结果
@@ -185,10 +190,13 @@ class IndexingTool:
             pipeline = IndexingPipeline()
             
             # 运行索引流水线
-            result = pipeline.run({
+            payload = {
                 "directory_path": directory_path,
                 "clear_vectorstore": clear_existing
-            })
+            }
+            if persist_directory:
+                payload["persist_directory"] = persist_directory
+            result = pipeline.run(payload)
             
             # 构建结果信息
             summary = result.get("indexing_summary", {})
@@ -423,7 +431,7 @@ class CalculatorTool:
             return f"语法错误: 无法解析表达式 '{expression}'"
         except (NameError, ValueError) as e:
             return f"表达式错误: {str(e)}"
-        except Exception as e:
+        except (ZeroDivisionError, OverflowError, TypeError) as e:
             return f"计算失败: {str(e)}"
     
     @classmethod

@@ -75,7 +75,7 @@ class LanguageModelManager:
                 )
         
         except Exception as e:
-            logger.error(f"初始化语言模型时出错: {e}")
+            logger.exception(f"初始化语言模型时出错")
             # 返回None，稍后在调用时处理
             return None
     
@@ -100,7 +100,7 @@ class LanguageModelManager:
                 raise ValueError(f"不支持的提示类型: {type(prompt)}")
         
         except Exception as e:
-            logger.error(f"生成响应时出错: {e}")
+            logger.exception(f"生成响应时出错")
             return f"生成响应时出错: {str(e)}"
     
     def _extract_content(self, response: Any) -> str:
@@ -250,6 +250,6 @@ class MultiModalLanguageModelManager(LanguageModelManager):
             return self._extract_content(response)
         
         except Exception as e:
-            logger.error(f"生成多模态响应时出错: {e}")
+            logger.exception(f"生成多模态响应时出错")
             # 回退到文本响应
             return self.generate_response(query, **kwargs)

@@ -3,7 +3,8 @@
 #
 # 用法:
 #   ./start.sh            # 启动（若已在运行，先自动停止旧进程再启动，幂等）
-#   ./start.sh start      # 同上
+#   ./start.sh start      # 同上（前端 dev 模式，按需编译，适合改代码）
+#   ./start.sh prod       # 前端生产模式（先 build 再 next start，切换页面不再编译）
 #   ./start.sh restart    # 显式重启
 #   ./start.sh stop       # 停止
 #   ./start.sh status     # 查看运行状态
@@ -138,12 +139,27 @@ start_api() {
 }
 
 start_frontend() {
-  info "启动前端开发服务器（后台运行，http://localhost:${PORT}）..."
-  (
-    cd "$FRONTEND_DIR"
-    nohup npm run dev -- -p "$PORT" >"$LOG_FILE" 2>&1 &
-    echo $! > "$PID_FILE"
-  )
+  local mode="${1:-dev}"
+  if [ "$mode" = "prod" ]; then
+    info "构建前端（生产模式，可能需要 1 分钟左右）..."
+    if ! (cd "$FRONTEND_DIR" && npm run build) >>"$LOG_FILE" 2>&1; then
+      err "前端构建失败，请查看日志: $LOG_FILE"
+      exit 1
+    fi
+    info "启动前端生产服务（后台运行，http://localhost:${PORT}）..."
+    (
+      cd "$FRONTEND_DIR"
+      nohup npm run start -- -p "$PORT" >>"$LOG_FILE" 2>&1 &
+      echo $! > "$PID_FILE"
+    )
+  else
+    info "启动前端开发服务器（后台运行，http://localhost:${PORT}）..."
+    (
+      cd "$FRONTEND_DIR"
+      nohup npm run dev -- -p "$PORT" >"$LOG_FILE" 2>&1 &
+      echo $! > "$PID_FILE"
+    )
+  fi
   sleep 1
   if is_service_running "$PID_FILE"; then
     info "前端已启动 (PID $(cat "$PID_FILE"))，日志: tail -f $LOG_FILE"
@@ -157,26 +173,29 @@ start_all() {
   stop_all
   ensure_backend_ready
   start_api
-  start_frontend
+  start_frontend "$1"
 }
 
 ACTION="${1:-start}"
 case "$ACTION" in
   start)
-    start_all
+    start_all "${2:-dev}"
+    ;;
+  prod)
+    start_all prod
     ;;
   stop)
     stop_all
     info "已停止"
     ;;
   restart)
-    start_all
+    start_all "${2:-dev}"
     ;;
   status)
     status_all
     ;;
   *)
-    err "未知参数: ${ACTION}（支持 start|stop|restart|status）"
+    err "未知参数: ${ACTION}（支持 start|prod|stop|restart|status）"
     exit 1
     ;;
 esac

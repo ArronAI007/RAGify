@@ -5,6 +5,8 @@
 import shutil
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -38,12 +40,21 @@ class TestDocumentsRoutes(unittest.TestCase):
         app.dependency_overrides[get_tenant_manager] = lambda: self.tenant_manager
         self.client = TestClient(app)
 
+        self.project_root = Path(self.tmp_dir) / "project_root_stub"
+        self._project_root_patch = patch(
+            "ragify.api.routers.documents.PROJECT_ROOT", str(self.project_root)
+        )
+        self._project_root_patch.start()
+
         self.owner_token = self._register("owner@example.com", "Owner")
         tenant_res = self.client.post("/api/tenants", json={"name": "工作区"}, headers=self._auth(self.owner_token))
         self.tenant_id = tenant_res.json()["id"]
         self.kb = self.manager.create("默认知识库", "", self.tenant_id)
+        self.kb_data_dir = self.project_root / "data" / self.kb.id
+        self.kb_data_dir.mkdir(parents=True, exist_ok=True)
 
     def tearDown(self):
+        self._project_root_patch.stop()
         app.dependency_overrides.clear()
         get_engine.cache_clear()
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
@@ -73,20 +84,40 @@ class TestDocumentsRoutes(unittest.TestCase):
     def _p(self, path: str) -> str:
         return f"/api/tenants/{self.tenant_id}{path}"
 
+    def _wait_for_index(self, kb_id: str, job_id: str | None = None, timeout: float = 5.0) -> dict:
+        params = {"kb_id": kb_id}
+        if job_id:
+            params["job_id"] = job_id
+        deadline = time.time() + timeout
+        body: dict = {}
+        while time.time() < deadline:
+            res = self.client.get(
+                self._p("/index/status"), params=params, headers=self._auth(self.owner_token)
+            )
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            if body.get("status") in ("succeeded", "failed"):
+                return body
+            time.sleep(0.02)
+        self.fail(f"索引任务未在超时内结束: {body}")
+
     @patch("ragify.api.routers.documents.IndexingPipeline")
     def test_index_with_directory_path(self, mock_pipeline_cls):
         mock_pipeline = MagicMock()
         mock_pipeline.run.return_value = {"indexing_summary": {"total_documents_indexed": 2}}
         mock_pipeline_cls.return_value = mock_pipeline
 
+        dir_path = str(self.kb_data_dir / "docs")
         res = self.client.post(self._p("/index"), json={
-            "directory_path": "/some/dir", "kb_id": self.kb.id,
+            "directory_path": dir_path, "kb_id": self.kb.id,
         }, headers=self._auth(self.owner_token))
 
-        self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json()["indexing_summary"]["total_documents_indexed"], 2)
+        self.assertEqual(res.status_code, 202)
+        status_body = self._wait_for_index(self.kb.id, res.json()["job_id"])
+        self.assertEqual(status_body["status"], "succeeded")
+        self.assertEqual(status_body["summary"]["total_documents_indexed"], 2)
         called_payload = mock_pipeline.run.call_args[0][0]
-        self.assertEqual(called_payload["directory_path"], "/some/dir")
+        self.assertEqual(called_payload["directory_path"], dir_path)
         self.assertTrue(called_payload["clear_vectorstore"])
 
     @patch("ragify.api.routers.documents.IndexingPipeline")
@@ -95,14 +126,92 @@ class TestDocumentsRoutes(unittest.TestCase):
         mock_pipeline.run.return_value = {"indexing_summary": {"total_documents_indexed": 1}}
         mock_pipeline_cls.return_value = mock_pipeline
 
+        file_path = str(self.kb_data_dir / "file.txt")
         res = self.client.post(self._p("/index"), json={
-            "file_paths": ["/some/file.txt"], "kb_id": self.kb.id,
+            "file_paths": [file_path], "kb_id": self.kb.id,
         }, headers=self._auth(self.owner_token))
 
-        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.status_code, 202)
+        status_body = self._wait_for_index(self.kb.id, res.json()["job_id"])
+        self.assertEqual(status_body["status"], "succeeded")
         called_payload = mock_pipeline.run.call_args[0][0]
-        self.assertEqual(called_payload["file_paths"], ["/some/file.txt"])
+        self.assertEqual(called_payload["file_paths"], [file_path])
         self.assertNotIn("clear_vectorstore", called_payload)
+
+    @patch("ragify.api.routers.documents.IndexingPipeline")
+    def test_index_failure_recorded_in_status(self, mock_pipeline_cls):
+        mock_pipeline = MagicMock()
+        mock_pipeline.run.side_effect = RuntimeError("boom")
+        mock_pipeline_cls.return_value = mock_pipeline
+
+        res = self.client.post(self._p("/index"), json={
+            "file_paths": [str(self.kb_data_dir / "a.txt")], "kb_id": self.kb.id,
+        }, headers=self._auth(self.owner_token))
+
+        self.assertEqual(res.status_code, 202)
+        status_body = self._wait_for_index(self.kb.id, res.json()["job_id"])
+        self.assertEqual(status_body["status"], "failed")
+        self.assertIn("boom", status_body["error"])
+
+    @patch("ragify.api.routers.documents.IndexingPipeline")
+    def test_concurrent_index_for_same_kb_rejected(self, mock_pipeline_cls):
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_run(payload):
+            started.set()
+            release.wait(5)
+            return {"indexing_summary": {"total_documents_indexed": 1}}
+
+        mock_pipeline = MagicMock()
+        mock_pipeline.run.side_effect = slow_run
+        mock_pipeline_cls.return_value = mock_pipeline
+        file_path = str(self.kb_data_dir / "a.txt")
+
+        try:
+            first = self.client.post(self._p("/index"), json={
+                "file_paths": [file_path], "kb_id": self.kb.id,
+            }, headers=self._auth(self.owner_token))
+            self.assertEqual(first.status_code, 202)
+            self.assertTrue(started.wait(2))
+
+            second = self.client.post(self._p("/index"), json={
+                "file_paths": [file_path], "kb_id": self.kb.id,
+            }, headers=self._auth(self.owner_token))
+            self.assertEqual(second.status_code, 409)
+        finally:
+            release.set()
+
+        status_body = self._wait_for_index(self.kb.id, first.json()["job_id"])
+        self.assertEqual(status_body["status"], "succeeded")
+
+    def test_index_status_idle_when_no_job(self):
+        res = self.client.get(
+            self._p("/index/status"), params={"kb_id": self.kb.id},
+            headers=self._auth(self.owner_token),
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), {"status": "idle"})
+
+    def test_index_status_requires_token(self):
+        res = self.client.get(self._p("/index/status"), params={"kb_id": self.kb.id})
+        self.assertEqual(res.status_code, 401)
+
+    @patch("ragify.api.routers.documents.IndexingPipeline")
+    def test_index_rejects_path_outside_kb_data_dir(self, mock_pipeline_cls):
+        outside = Path(self.tmp_dir) / "outside.txt"
+        outside.write_text("secret")
+
+        dir_res = self.client.post(self._p("/index"), json={
+            "directory_path": str(Path(self.tmp_dir)), "kb_id": self.kb.id,
+        }, headers=self._auth(self.owner_token))
+        self.assertEqual(dir_res.status_code, 400)
+
+        file_res = self.client.post(self._p("/index"), json={
+            "file_paths": [str(outside)], "kb_id": self.kb.id,
+        }, headers=self._auth(self.owner_token))
+        self.assertEqual(file_res.status_code, 400)
+        mock_pipeline_cls.assert_not_called()
 
     @patch("ragify.api.routers.documents.IndexingPipeline")
     def test_index_falls_back_to_kb_data_dir_when_no_path_or_files_given(self, mock_pipeline_cls):
@@ -110,20 +219,18 @@ class TestDocumentsRoutes(unittest.TestCase):
         mock_pipeline.run.return_value = {"indexing_summary": {"total_documents_indexed": 0}}
         mock_pipeline_cls.return_value = mock_pipeline
 
-        kb_data_dir = Path(self.tmp_dir) / "project_root_stub" / "data" / self.kb.id
+        res = self.client.post(
+            self._p("/index"), json={"kb_id": self.kb.id}, headers=self._auth(self.owner_token)
+        )
 
-        with patch("ragify.api.routers.documents.PROJECT_ROOT", str(Path(self.tmp_dir) / "project_root_stub")):
-            kb_data_dir.mkdir(parents=True, exist_ok=True)
-            res = self.client.post(
-                self._p("/index"), json={"kb_id": self.kb.id}, headers=self._auth(self.owner_token)
-            )
-
-        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.status_code, 202)
+        status_body = self._wait_for_index(self.kb.id, res.json()["job_id"])
+        self.assertEqual(status_body["status"], "succeeded")
         called_payload = mock_pipeline.run.call_args[0][0]
-        self.assertEqual(called_payload["directory_path"], str(kb_data_dir))
+        self.assertEqual(called_payload["directory_path"], str(self.kb_data_dir))
         self.assertTrue(called_payload["clear_vectorstore"])
 
-    @patch("ragify.api.routers.documents.VectorStoreManager")
+    @patch("ragify.api.routers.documents.get_vectorstore_manager")
     def test_clear_index(self, mock_vsm_cls):
         mock_vsm = MagicMock()
         mock_vsm_cls.return_value = mock_vsm
@@ -136,7 +243,7 @@ class TestDocumentsRoutes(unittest.TestCase):
         self.assertEqual(res.json(), {"success": True})
         mock_vsm.clear.assert_called_once()
 
-    @patch("ragify.api.routers.documents.VectorStoreManager")
+    @patch("ragify.api.routers.documents.get_vectorstore_manager")
     def test_get_stats(self, mock_vsm_cls):
         mock_vsm = MagicMock()
         mock_vsm.get_document_count.return_value = 5
@@ -147,7 +254,7 @@ class TestDocumentsRoutes(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()["doc_count"], 5)
 
-    @patch("ragify.api.routers.documents.VectorStoreManager")
+    @patch("ragify.api.routers.documents.get_vectorstore_manager")
     def test_list_documents(self, mock_vsm_cls):
         mock_vsm = MagicMock()
         mock_vsm.get_sources.return_value = [{"name": "a.txt", "source": "a.txt"}]
@@ -158,7 +265,7 @@ class TestDocumentsRoutes(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()["total"], 1)
 
-    @patch("ragify.api.routers.documents.VectorStoreManager")
+    @patch("ragify.api.routers.documents.get_vectorstore_manager")
     def test_delete_document(self, mock_vsm_cls):
         mock_vsm = MagicMock()
         mock_vsm.delete_by_source.return_value = 3
@@ -173,12 +280,44 @@ class TestDocumentsRoutes(unittest.TestCase):
         self.assertTrue(body["success"])
         self.assertEqual(body["chunks_removed"], 3)
 
-    @patch("ragify.api.routers.documents.VectorStoreManager")
+    @patch("ragify.api.routers.documents.get_vectorstore_manager")
+    def test_delete_document_does_not_remove_file_outside_kb_dir(self, mock_vsm_cls):
+        mock_vsm = MagicMock()
+        mock_vsm.delete_by_source.return_value = 1
+        mock_vsm_cls.return_value = mock_vsm
+        outside = Path(self.tmp_dir) / "outside.txt"
+        outside.write_text("secret")
+
+        res = self.client.request("DELETE", self._p("/documents"), json={
+            "kb_id": self.kb.id, "source": str(outside),
+        }, headers=self._auth(self.owner_token))
+
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.json()["deleted"])
+        self.assertTrue(outside.exists())
+
+    @patch("ragify.api.routers.documents.get_vectorstore_manager")
+    def test_delete_document_removes_file_inside_kb_dir(self, mock_vsm_cls):
+        mock_vsm = MagicMock()
+        mock_vsm.delete_by_source.return_value = 1
+        mock_vsm_cls.return_value = mock_vsm
+        inside = self.kb_data_dir / "doc.txt"
+        inside.write_text("content")
+
+        res = self.client.request("DELETE", self._p("/documents"), json={
+            "kb_id": self.kb.id, "source": str(inside),
+        }, headers=self._auth(self.owner_token))
+
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json()["deleted"])
+        self.assertFalse(inside.exists())
+
+    @patch("ragify.api.routers.documents.get_vectorstore_manager")
     def test_list_chunks_requires_source(self, mock_vsm_cls):
         res = self.client.get(self._p(f"/chunks?kb_id={self.kb.id}"), headers=self._auth(self.owner_token))
         self.assertEqual(res.status_code, 422)
 
-    @patch("ragify.api.routers.documents.VectorStoreManager")
+    @patch("ragify.api.routers.documents.get_vectorstore_manager")
     def test_update_chunk(self, mock_vsm_cls):
         mock_vsm = MagicMock()
         mock_vsm.update_chunk_content.return_value = True
@@ -221,10 +360,13 @@ class TestDocumentsRoutes(unittest.TestCase):
         operator_token = self._add_member("operator@example.com", "Operator", "DATASET_OPERATOR")
 
         res = self.client.post(
-            self._p("/index"), json={"kb_id": self.kb.id, "file_paths": ["/x.txt"]},
+            self._p("/index"),
+            json={"kb_id": self.kb.id, "file_paths": [str(self.kb_data_dir / "x.txt")]},
             headers=self._auth(operator_token),
         )
-        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.status_code, 202)
+        status_body = self._wait_for_index(self.kb.id, res.json()["job_id"])
+        self.assertEqual(status_body["status"], "succeeded")
 
 
 if __name__ == "__main__":

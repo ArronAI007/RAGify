@@ -202,6 +202,56 @@ class TestVectorStoreManager(unittest.TestCase):
         result = vsm.similarity_search("test")
         self.assertEqual(result, [])
 
+    @patch("ragify.core.vectorstores.get_config")
+    @patch("ragify.core.vectorstores.EmbeddingGenerator")
+    def test_similarity_search_with_score_faiss_filters_by_similarity(self, mock_embed, mock_config):
+        mock_config.return_value = MagicMock()
+        mock_config.return_value.get.side_effect = lambda key, default=None: {
+            "vectorstore.type": "faiss",
+            "vectorstore.persist_directory": "./test_vectorstore",
+            "vectorstore.collection_name": "test",
+        }.get(key, default)
+
+        from ragify.core.vectorstores import VectorStoreManager
+
+        vsm = VectorStoreManager()
+        near = Document(page_content="near", metadata={})
+        far = Document(page_content="far", metadata={})
+        # FAISS 返回的是平方 L2 距离（越小越相似）
+        vsm.vectorstore = MagicMock()
+        vsm.vectorstore.similarity_search_with_score.return_value = [(near, 0.4), (far, 2.0)]
+
+        results = vsm.similarity_search_with_score("q", k=2, score_threshold=0.7)
+
+        # 0.4 -> 相似度 0.8（保留）；2.0 -> 相似度 0.0（过滤）
+        self.assertEqual(len(results), 1)
+        doc, score = results[0]
+        self.assertEqual(doc.page_content, "near")
+        self.assertAlmostEqual(score, 0.8)
+
+    @patch("ragify.core.vectorstores.get_config")
+    @patch("ragify.core.vectorstores.EmbeddingGenerator")
+    def test_get_vectorstore_manager_caches_and_reloads_on_disk_change(self, mock_embed, mock_config):
+        mock_config.return_value = MagicMock()
+        mock_config.return_value.get.side_effect = lambda key, default=None: {
+            "vectorstore.type": "faiss",
+            "vectorstore.collection_name": "test",
+        }.get(key, default)
+
+        from ragify.core.vectorstores import drop_vectorstore_manager, get_vectorstore_manager
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vm1 = get_vectorstore_manager(tmp)
+            vm2 = get_vectorstore_manager(tmp)
+            self.assertIs(vm1, vm2)
+
+            # 模拟进程外（如 CLI）写入了新的索引文件
+            (Path(tmp) / "index.faiss").write_text("x")
+            vm3 = get_vectorstore_manager(tmp)
+            self.assertIsNot(vm1, vm3)
+            drop_vectorstore_manager(tmp)
+            self.assertIsNot(get_vectorstore_manager(tmp), vm3)
+
 
 class TestDocumentLoader(unittest.TestCase):
     """测试文档加载器"""

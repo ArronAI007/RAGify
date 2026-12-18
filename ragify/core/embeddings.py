@@ -3,9 +3,29 @@ from langchain_core.embeddings import Embeddings
 from ..config import get_config
 import numpy as np
 import logging
+import threading
 import httpx
 
 logger = logging.getLogger("ragify.core.embeddings")
+
+# httpx.Client 会维持连接池，按 (api_key, base_url) 复用，避免每个请求都重新
+# 建 TLS 连接且从不关闭造成 fd 泄漏。
+_http_clients: Dict[tuple, httpx.Client] = {}
+_http_clients_lock = threading.Lock()
+
+
+def _get_http_client(api_key: str, base_url: str) -> httpx.Client:
+    key = (api_key, base_url)
+    with _http_clients_lock:
+        client = _http_clients.get(key)
+        if client is None:
+            client = httpx.Client(
+                base_url=base_url,
+                headers={'Authorization': f'Bearer {api_key}'},
+                timeout=30.0,
+            )
+            _http_clients[key] = client
+        return client
 
 
 class DashScopeEmbeddings(Embeddings):
@@ -18,10 +38,7 @@ class DashScopeEmbeddings(Embeddings):
         self.model = model
         self.base_url = base_url
         self.dimensions = dimensions
-        self.client = httpx.Client(
-            base_url=base_url,
-            headers={'Authorization': f'Bearer {api_key}'}
-        )
+        self.client = _get_http_client(api_key, base_url)
 
     def embed_documents(self, texts: List[str]) -> List[List[float]]:
         all_embeddings: List[List[float]] = []
@@ -32,6 +49,7 @@ class DashScopeEmbeddings(Embeddings):
                 'model': self.model,
                 'input': batch
             })
+            response.raise_for_status()
             data = response.json()
             if 'data' not in data:
                 raise RuntimeError(f"Embedding API error: {data}")
@@ -117,7 +135,7 @@ class EmbeddingGenerator:
 
             return result
         except Exception as e:
-            logger.error(f"生成嵌入向量时出错: {e}")
+            logger.exception(f"生成嵌入向量时出错")
             return []
 
     def generate_single_embedding(self, text: str) -> Optional[List[float]]:
@@ -130,7 +148,7 @@ class EmbeddingGenerator:
         try:
             return self.embeddings.embed_query(text)
         except Exception as e:
-            logger.error(f"生成单个嵌入向量时出错: {e}")
+            logger.exception(f"生成单个嵌入向量时出错")
             return None
 
 

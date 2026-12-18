@@ -41,7 +41,8 @@ class TestQueryRoutes(unittest.TestCase):
         self.owner_token = self._register("owner@example.com", "Owner")
         tenant_res = self.client.post("/api/tenants", json={"name": "工作区"}, headers=self._auth(self.owner_token))
         self.tenant_id = tenant_res.json()["id"]
-        self.manager.create("默认知识库", "", self.tenant_id)
+        self.kb = self.manager.create("默认知识库", "", self.tenant_id)
+        self.persist_directory = self.manager.get_persist_dir(self.tenant_id, self.kb.id)
 
     def tearDown(self):
         app.dependency_overrides.clear()
@@ -117,6 +118,7 @@ class TestQueryRoutes(unittest.TestCase):
         self.assertEqual(body["retrieved_documents"][0]["metadata"]["source"], "a.txt")
         mock_pipeline.run.assert_called_once_with({
             "query": "什么是RAG", "k": 3, "score_threshold": None,
+            "persist_directory": self.persist_directory,
         })
 
     @patch("ragify.api.routers.query.AgenticRAG")

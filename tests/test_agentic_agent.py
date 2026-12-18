@@ -42,7 +42,7 @@ class TestRetrieveDocs(unittest.TestCase):
     """检索质量：分数阈值过滤 + 真实来源写入 sink"""
 
     @patch("ragify.agentic.agent.get_config")
-    @patch("ragify.agentic.agent.VectorStoreManager")
+    @patch("ragify.agentic.agent.get_vectorstore_manager")
     def test_uses_score_threshold_from_config(self, mock_vsm_cls, mock_get_config):
         mock_get_config.return_value = _fake_config({"retrieval.score_threshold": 0.5})
         mock_vsm = MagicMock()
@@ -56,7 +56,7 @@ class TestRetrieveDocs(unittest.TestCase):
         )
 
     @patch("ragify.agentic.agent.get_config")
-    @patch("ragify.agentic.agent.VectorStoreManager")
+    @patch("ragify.agentic.agent.get_vectorstore_manager")
     def test_sink_receives_real_source_and_score(self, mock_vsm_cls, mock_get_config):
         mock_get_config.return_value = _fake_config()
         mock_vsm = MagicMock()
@@ -76,7 +76,7 @@ class TestRetrieveDocs(unittest.TestCase):
         self.assertIn("docs/a.txt", text)
 
     @patch("ragify.agentic.agent.get_config")
-    @patch("ragify.agentic.agent.VectorStoreManager")
+    @patch("ragify.agentic.agent.get_vectorstore_manager")
     def test_empty_results_returns_guidance_without_touching_sink(self, mock_vsm_cls, mock_get_config):
         mock_get_config.return_value = _fake_config()
         mock_vsm = MagicMock()
@@ -120,7 +120,7 @@ class TestAgenticRAGRun(unittest.TestCase):
         return mock_llm
 
     @patch("ragify.agentic.agent.LanguageModelManager")
-    @patch("ragify.agentic.agent.VectorStoreManager")
+    @patch("ragify.agentic.agent.get_vectorstore_manager")
     @patch("ragify.agentic.agent.get_config")
     def test_sources_reflect_real_retrieved_metadata(self, mock_get_config, mock_vsm_cls, mock_lmm_cls):
         mock_llm = self._make_agent(mock_get_config, mock_vsm_cls, mock_lmm_cls)
@@ -142,7 +142,7 @@ class TestAgenticRAGRun(unittest.TestCase):
         self.assertEqual(result["response"], "RAG 是检索增强生成。")
 
     @patch("ragify.agentic.agent.LanguageModelManager")
-    @patch("ragify.agentic.agent.VectorStoreManager")
+    @patch("ragify.agentic.agent.get_vectorstore_manager")
     @patch("ragify.agentic.agent.get_config")
     def test_skill_match_is_folded_into_system_prompt(self, mock_get_config, mock_vsm_cls, mock_lmm_cls):
         mock_llm = self._make_agent(mock_get_config, mock_vsm_cls, mock_lmm_cls)
@@ -159,7 +159,7 @@ class TestAgenticRAGRun(unittest.TestCase):
         self.assertIn("summarization", system_prompt)
 
     @patch("ragify.agentic.agent.LanguageModelManager")
-    @patch("ragify.agentic.agent.VectorStoreManager")
+    @patch("ragify.agentic.agent.get_vectorstore_manager")
     @patch("ragify.agentic.agent.get_config")
     def test_reflection_disabled_by_default_skips_extra_llm_call(self, mock_get_config, mock_vsm_cls, mock_lmm_cls):
         mock_llm = self._make_agent(mock_get_config, mock_vsm_cls, mock_lmm_cls)
@@ -174,7 +174,7 @@ class TestAgenticRAGRun(unittest.TestCase):
         self.assertEqual(mock_llm.invoke.call_count, 1)
 
     @patch("ragify.agentic.agent.LanguageModelManager")
-    @patch("ragify.agentic.agent.VectorStoreManager")
+    @patch("ragify.agentic.agent.get_vectorstore_manager")
     @patch("ragify.agentic.agent.get_config")
     def test_reflection_enabled_makes_extra_call_when_sources_exist(self, mock_get_config, mock_vsm_cls, mock_lmm_cls):
         mock_llm = self._make_agent(

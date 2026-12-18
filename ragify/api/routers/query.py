@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import KB_LOCK, get_kb_manager, resolve_kb_path, require_membership
+from ..dependencies import get_kb_manager, resolve_kb_path, require_membership
 from ..schemas import AgenticQueryRequest, QueryRequest
 from ...agentic import AgenticRAG
 from ...core.kb_manager import KBManager
@@ -17,17 +17,17 @@ def query(
     membership: Membership = Depends(require_membership),
     manager: KBManager = Depends(get_kb_manager),
 ) -> dict:
-    with KB_LOCK:
-        try:
-            resolve_kb_path(manager, body.kb_id, tenant_id)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        pipeline = QueryPipeline()
+    try:
+        persist_directory = resolve_kb_path(manager, body.kb_id, tenant_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    pipeline = QueryPipeline()
 
     result = pipeline.run({
         "query": body.query,
         "k": body.k,
         "score_threshold": body.score_threshold,
+        "persist_directory": persist_directory,
     })
 
     retrieved = result.get("retrieved_documents", [])
@@ -57,15 +57,14 @@ def agentic_query(
     membership: Membership = Depends(require_membership),
     manager: KBManager = Depends(get_kb_manager),
 ) -> dict:
-    # 整个 AgenticRAG 构造 + .run() 都在锁内——它的 retrieve_docs 工具在
-    # run() 执行期间（不是构造时）才现读一次全局 vectorstore 配置，所以
-    # 不能像 query() 那样提前把锁放掉。见 dependencies.py 顶部的并发说明。
-    with KB_LOCK:
-        try:
-            resolve_kb_path(manager, body.kb_id, tenant_id)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+    try:
+        persist_directory = resolve_kb_path(manager, body.kb_id, tenant_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
-        agent = AgenticRAG(kb_id=body.kb_id, max_iterations=body.max_iterations)
-        result = agent.run(body.query, chat_history=body.chat_history)
-    return result
+    agent = AgenticRAG(
+        kb_id=body.kb_id,
+        max_iterations=body.max_iterations,
+        persist_directory=persist_directory,
+    )
+    return agent.run(body.query, chat_history=body.chat_history)

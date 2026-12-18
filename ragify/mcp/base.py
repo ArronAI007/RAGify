@@ -86,7 +86,7 @@ class PipelineComponent(ABC):
             
             return final_data
         except Exception as e:
-            logger.error(f"执行组件 {self.name} 时出错: {e}")
+            logger.exception(f"执行组件 {self.name} 时出错")
             # 出错时返回原始数据
             return data
     
@@ -239,5 +239,5 @@ class Pipeline:
             
             return True
         except Exception as e:
-            logger.error(f"验证管道时出错: {e}")
+            logger.exception("验证管道时出错")
             return False

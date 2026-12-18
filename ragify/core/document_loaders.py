@@ -74,7 +74,7 @@ except ImportError as e:
                         continue  # 简化处理，只处理已知类型
                     documents.extend(loader.load())
                 except Exception as e:
-                    logger.error(f"无法加载文件 {file}: {e}")
+                    logger.exception(f"无法加载文件 {file}")
             return documents
     
     class UnstructuredFileLoader(TextLoader):
@@ -343,7 +343,7 @@ class MultiModalDocumentLoader:
                     new_metadata["file_type"] = ext
                     documents.append(Document(page_content=doc.page_content, metadata=new_metadata))
             except Exception as e:
-                logger.error(f"无法加载文件 {file_path}: {e}")
+                logger.exception(f"无法加载文件 {file_path}")
 
         return documents
     
@@ -406,5 +406,5 @@ class ImageDocumentProcessor:
             logger.warning("警告: pytesseract未安装，无法进行OCR提取")
             return None
         except Exception as e:
-            logger.error(f"OCR处理错误: {e}")
+            logger.exception(f"OCR处理错误")
             return None

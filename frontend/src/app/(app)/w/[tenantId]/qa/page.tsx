@@ -32,7 +32,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { queryRAG, agenticQuery, listKBs } from "@/lib/api";
+import { queryRAG, agenticQuery, listKBs, isAbortError } from "@/lib/api";
+import { toast } from "sonner";
 import type { ChatMessage, TopSource, ToolCall, KnowledgeBase } from "@/types";
 import {
   Select,
@@ -58,21 +59,43 @@ export default function QAPage() {
   const [kbs, setKBs] = useState<KnowledgeBase[]>([]);
   const [mode, setMode] = useState<QAMode>("standard");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const sendControllerRef = useRef<AbortController | null>(null);
 
-  // 切换工作区时清空知识库选中态和聊天记录——否则 agentic 模式会把上一个
-  // 工作区的问答历史当作 chat_history 传给新工作区，干扰不相关的上下文。
-  useEffect(() => { setKbId(null); setMessages([]); }, [tenantId]);
+  // 切换工作区时同步清空知识库选中态和聊天记录——否则 agentic 模式会把
+  // 上一个工作区的问答历史当作 chat_history 传给新工作区。
+  const [lastTenantId, setLastTenantId] = useState(tenantId);
+  if (lastTenantId !== tenantId) {
+    setLastTenantId(tenantId);
+    setKbId(null);
+    setMessages([]);
+    setLoading(false);
+  }
+
+  // 切换工作区/卸载时中止未完成的问答请求，避免迟到响应被误写进新工作区的对话。
+  useEffect(() => {
+    sendControllerRef.current?.abort();
+    sendControllerRef.current = null;
+    return () => {
+      sendControllerRef.current?.abort();
+    };
+  }, [tenantId]);
 
   useEffect(() => {
-    listKBs(tenantId)
+    const controller = new AbortController();
+    listKBs(tenantId, controller.signal)
       .then((res) => {
         setKBs(res.knowledge_bases);
-        if (res.knowledge_bases.length > 0 && !kbId) {
-          setKbId(res.knowledge_bases[0].id);
-        }
+        setKbId((prev) =>
+          prev ?? (res.knowledge_bases.length > 0 ? res.knowledge_bases[0].id : null)
+        );
       })
-      .catch(() => {});
-  }, [tenantId, kbId]);
+      .catch((e) => {
+        if (isAbortError(e)) return;
+        setKBs([]);
+        toast.error("加载知识库失败", { description: e instanceof Error ? e.message : "请重试" });
+      });
+    return () => controller.abort();
+  }, [tenantId]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -95,43 +118,59 @@ export default function QAPage() {
     setInput("");
     setLoading(true);
 
+    const controller = new AbortController();
+    sendControllerRef.current = controller;
+    // 只有当前这条用户消息还在对话里才追加回复（切换工作区/清空对话后
+    // 旧请求的迟到响应不能写进新会话）。
+    const appendIfStillActive = (msg: ChatMessage) => {
+      setMessages((prev) =>
+        prev.some((m) => m.id === userMsg.id) ? [...prev, msg] : prev
+      );
+    };
     try {
       if (mode === "agentic") {
         const chatHistory = messages.map((m) => ({
           role: m.role,
           content: m.content,
         }));
-        const result = await agenticQuery(tenantId, query, kbId ?? undefined, chatHistory);
-        const assistantMsg: ChatMessage = {
+        const result = await agenticQuery(
+          tenantId, query, kbId ?? undefined, chatHistory, controller.signal
+        );
+        if (controller.signal.aborted) return;
+        appendIfStillActive({
           id: generateId(),
           role: "assistant",
           content: result.response,
           tool_calls: result.tool_calls,
           sources: result.sources,
           timestamp: new Date(),
-        };
-        setMessages((prev) => [...prev, assistantMsg]);
+        });
       } else {
-        const result = await queryRAG(tenantId, query, k, undefined, kbId ?? undefined);
-        const assistantMsg: ChatMessage = {
+        const result = await queryRAG(
+          tenantId, query, k, undefined, kbId ?? undefined, controller.signal
+        );
+        if (controller.signal.aborted) return;
+        appendIfStillActive({
           id: generateId(),
           role: "assistant",
           content: result.response,
           sources: result.query_summary.top_sources,
           timestamp: new Date(),
-        };
-        setMessages((prev) => [...prev, assistantMsg]);
+        });
       }
     } catch (e) {
-      const errorMsg: ChatMessage = {
+      if (isAbortError(e)) return;
+      appendIfStillActive({
         id: generateId(),
         role: "assistant",
         content: `查询失败：${e instanceof Error ? e.message : "未知错误"}`,
         timestamp: new Date(),
-      };
-      setMessages((prev) => [...prev, errorMsg]);
+      });
     } finally {
-      setLoading(false);
+      if (sendControllerRef.current === controller) {
+        sendControllerRef.current = null;
+        setLoading(false);
+      }
     }
   }, [input, loading, k, kbId, mode, messages, tenantId]);
 

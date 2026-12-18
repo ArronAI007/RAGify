@@ -17,6 +17,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { fetchJSON, isAbortError } from "@/lib/api";
 
 interface Member {
   tenant_id: string;
@@ -40,6 +41,19 @@ interface Invitation {
 const ASSIGNABLE_ROLES_BY_ADMIN = ["EDITOR", "NORMAL", "DATASET_OPERATOR"];
 const ASSIGNABLE_ROLES_BY_OWNER = ["ADMIN", "EDITOR", "NORMAL", "DATASET_OPERATOR"];
 
+async function fetchMembersData(tenantId: string, signal?: AbortSignal) {
+  const me = await fetchJSON<{ id: string }>("/api/auth/me", { signal });
+  const members = await fetchJSON<Member[]>(`/api/tenants/${tenantId}/members`, { signal });
+  let invitations: Invitation[] = [];
+  const myMembership = members.find((m) => m.user_id === me.id);
+  if (myMembership && (myMembership.role === "OWNER" || myMembership.role === "ADMIN")) {
+    invitations = await fetchJSON<Invitation[]>(
+      `/api/tenants/${tenantId}/invitations`, { signal }
+    );
+  }
+  return { me, members, invitations };
+}
+
 export default function MembersPage() {
   const { tenantId } = useParams<{ tenantId: string }>();
   const [members, setMembers] = useState<Member[]>([]);
@@ -53,32 +67,51 @@ export default function MembersPage() {
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [busyInvitationId, setBusyInvitationId] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const [lastTenantId, setLastTenantId] = useState(tenantId);
+  if (lastTenantId !== tenantId) {
+    setLastTenantId(tenantId);
+    setMembers([]);
+    setInvitations([]);
+    setCurrentUserId(null);
     setLoading(true);
+  }
+
+  const load = useCallback(async () => {
     try {
-      const meRes = await fetch("/api/auth/me");
-      const me = await meRes.json();
-      setCurrentUserId(me.id);
-
-      const membersRes = await fetch(`/api/tenants/${tenantId}/members`);
-      const membersData: Member[] = await membersRes.json();
-      setMembers(membersData);
-
-      const myMembership = membersData.find((m) => m.user_id === me.id);
-      if (myMembership && (myMembership.role === "OWNER" || myMembership.role === "ADMIN")) {
-        const invRes = await fetch(`/api/tenants/${tenantId}/invitations`);
-        if (invRes.ok) setInvitations(await invRes.json());
-      } else {
-        setInvitations([]);
-      }
-    } catch {
-      toast.error("加载成员信息失败");
-    } finally {
-      setLoading(false);
+      const data = await fetchMembersData(tenantId);
+      setCurrentUserId(data.me.id);
+      setMembers(data.members);
+      setInvitations(data.invitations);
+    } catch (e) {
+      setMembers([]);
+      setInvitations([]);
+      toast.error("加载成员信息失败", {
+        description: e instanceof Error ? e.message : "请重试",
+      });
     }
   }, [tenantId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const data = await fetchMembersData(tenantId, controller.signal);
+        setCurrentUserId(data.me.id);
+        setMembers(data.members);
+        setInvitations(data.invitations);
+      } catch (e) {
+        if (isAbortError(e)) return;
+        setMembers([]);
+        setInvitations([]);
+        toast.error("加载成员信息失败", {
+          description: e instanceof Error ? e.message : "请重试",
+        });
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [tenantId]);
 
   const myRole = members.find((m) => m.user_id === currentUserId)?.role;
   const canManage = myRole === "OWNER" || myRole === "ADMIN";

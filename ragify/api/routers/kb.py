@@ -2,12 +2,11 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import KB_LOCK, get_kb_manager, require_membership, require_role
+from ..dependencies import get_kb_manager, kb_write_lock, require_membership, require_role
 from ..schemas import CreateKBRequest
-from ...config import get_config
 from ...core.kb_manager import KBManager
 from ...core.tenant_manager import Membership
-from ...core.vectorstores import VectorStoreManager
+from ...core.vectorstores import drop_vectorstore_manager, get_vectorstore_manager
 
 logger = logging.getLogger("ragify.api.routers.kb")
 
@@ -22,23 +21,21 @@ def list_kbs(
 ) -> dict:
     kbs = manager.list_all(tenant_id)
     kbs_out = []
-    with KB_LOCK:
-        for kb in kbs:
-            doc_count = 0
-            try:
-                persist_dir = manager.get_persist_dir(tenant_id, kb.id)
-                get_config().update("vectorstore.persist_directory", persist_dir)
-                vm = VectorStoreManager()
-                doc_count = vm.get_document_count()
-            except Exception as e:
-                logger.warning("获取知识库 '%s' (%s) 的文档数失败: %s", kb.name, kb.id, e)
-            kbs_out.append({
-                "id": kb.id,
-                "name": kb.name,
-                "description": kb.description,
-                "created_at": kb.created_at,
-                "doc_count": doc_count,
-            })
+    for kb in kbs:
+        doc_count = 0
+        try:
+            persist_dir = manager.get_persist_dir(tenant_id, kb.id)
+            vm = get_vectorstore_manager(persist_dir)
+            doc_count = vm.get_document_count()
+        except Exception as e:
+            logger.warning("获取知识库 '%s' (%s) 的文档数失败: %s", kb.name, kb.id, e, exc_info=True)
+        kbs_out.append({
+            "id": kb.id,
+            "name": kb.name,
+            "description": kb.description,
+            "created_at": kb.created_at,
+            "doc_count": doc_count,
+        })
     return {"knowledge_bases": kbs_out}
 
 
@@ -71,7 +68,10 @@ def delete_kb(
     membership: Membership = Depends(require_role("OWNER", "ADMIN", "EDITOR")),
     manager: KBManager = Depends(get_kb_manager),
 ) -> dict:
-    ok = manager.delete(kb_id, tenant_id)
-    if not ok:
-        raise HTTPException(status_code=404, detail=f"知识库 '{kb_id}' 不存在")
+    persist_dir = manager.get_persist_dir(tenant_id, kb_id)
+    with kb_write_lock(kb_id):
+        ok = manager.delete(kb_id, tenant_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail=f"知识库 '{kb_id}' 不存在")
+        drop_vectorstore_manager(persist_dir)
     return {"success": True}

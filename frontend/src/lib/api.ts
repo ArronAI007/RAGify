@@ -1,5 +1,6 @@
 import type {
   IndexingSummary,
+  IndexJobStatus,
   QueryResult,
   AgenticQueryResult,
   SystemStats,
@@ -16,7 +17,11 @@ export interface UploadResult {
   upload_dir: string;
 }
 
-async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
+export function isAbortError(e: unknown): boolean {
+  return e instanceof Error && e.name === "AbortError";
+}
+
+export async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { "Content-Type": "application/json" },
     ...options,
@@ -27,15 +32,23 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(body || `${res.status} ${res.statusText}`);
+    let message = body || `${res.status} ${res.statusText}`;
+    try {
+      const parsed = JSON.parse(body);
+      if (typeof parsed.detail === "string") message = parsed.detail;
+      else if (typeof parsed.error === "string") message = parsed.error;
+    } catch {
+      // 非 JSON 响应，直接用原始文本
+    }
+    throw new Error(message);
   }
   return res.json();
 }
 
 // ── Knowledge Bases ──────────────────────────────────────────────
 
-export async function listKBs(tenantId: string): Promise<KBListResponse> {
-  return fetchJSON<KBListResponse>(`/api/tenants/${tenantId}/knowledge-bases`);
+export async function listKBs(tenantId: string, signal?: AbortSignal): Promise<KBListResponse> {
+  return fetchJSON<KBListResponse>(`/api/tenants/${tenantId}/knowledge-bases`, { signal });
 }
 
 export async function createKB(
@@ -57,13 +70,36 @@ export async function deleteKB(tenantId: string, id: string): Promise<{ success:
 
 // ── Indexing ─────────────────────────────────────────────────────
 
+async function waitForIndexJob(
+  tenantId: string,
+  jobId: string,
+  kbId?: string
+): Promise<IndexingSummary> {
+  const params = new URLSearchParams({ job_id: jobId });
+  if (kbId) params.set("kb_id", kbId);
+  const deadline = Date.now() + 30 * 60 * 1000;
+  while (Date.now() < deadline) {
+    const job = await fetchJSON<IndexJobStatus>(
+      `/api/tenants/${tenantId}/index/status?${params.toString()}`
+    );
+    if (job.status === "succeeded") {
+      return (job.summary ?? {}) as IndexingSummary;
+    }
+    if (job.status === "failed") {
+      throw new Error(job.error || "索引失败");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  throw new Error("索引超时，请稍后刷新查看结果");
+}
+
 export async function indexDocuments(
   tenantId: string,
   directoryPath: string,
   clearVectorstore = false,
   kbId?: string
 ): Promise<IndexingSummary> {
-  const data = await fetchJSON<{ indexing_summary: IndexingSummary }>(
+  const data = await fetchJSON<{ job_id: string }>(
     `/api/tenants/${tenantId}/index`,
     {
       method: "POST",
@@ -74,7 +110,7 @@ export async function indexDocuments(
       }),
     }
   );
-  return data.indexing_summary;
+  return waitForIndexJob(tenantId, data.job_id, kbId);
 }
 
 export async function indexFiles(
@@ -83,7 +119,7 @@ export async function indexFiles(
   clearVectorstore = false,
   kbId?: string
 ): Promise<IndexingSummary> {
-  const data = await fetchJSON<{ indexing_summary: IndexingSummary }>(
+  const data = await fetchJSON<{ job_id: string }>(
     `/api/tenants/${tenantId}/index`,
     {
       method: "POST",
@@ -94,7 +130,7 @@ export async function indexFiles(
       }),
     }
   );
-  return data.indexing_summary;
+  return waitForIndexJob(tenantId, data.job_id, kbId);
 }
 
 // ── Query ─────────────────────────────────────────────────────────
@@ -104,7 +140,8 @@ export async function queryRAG(
   query: string,
   k = 3,
   scoreThreshold?: number,
-  kbId?: string
+  kbId?: string,
+  signal?: AbortSignal
 ): Promise<QueryResult> {
   return fetchJSON<QueryResult>(`/api/tenants/${tenantId}/query`, {
     method: "POST",
@@ -114,6 +151,7 @@ export async function queryRAG(
       score_threshold: scoreThreshold,
       kb_id: kbId,
     }),
+    signal,
   });
 }
 
@@ -121,7 +159,8 @@ export async function agenticQuery(
   tenantId: string,
   query: string,
   kbId?: string,
-  chatHistory?: { role: string; content: string }[]
+  chatHistory?: { role: string; content: string }[],
+  signal?: AbortSignal
 ): Promise<AgenticQueryResult> {
   return fetchJSON<AgenticQueryResult>(`/api/tenants/${tenantId}/query/agentic`, {
     method: "POST",
@@ -130,6 +169,7 @@ export async function agenticQuery(
       kb_id: kbId,
       chat_history: chatHistory,
     }),
+    signal,
   });
 }
 
@@ -144,19 +184,27 @@ export async function clearIndex(tenantId: string, kbId?: string): Promise<{ suc
 
 // ── Stats & Health ────────────────────────────────────────────────
 
-export async function getStats(tenantId: string, kbId?: string): Promise<SystemStats> {
+export async function getStats(
+  tenantId: string,
+  kbId?: string,
+  signal?: AbortSignal
+): Promise<SystemStats> {
   const params = kbId ? `?kb_id=${encodeURIComponent(kbId)}` : "";
-  return fetchJSON<SystemStats>(`/api/tenants/${tenantId}/stats${params}`);
+  return fetchJSON<SystemStats>(`/api/tenants/${tenantId}/stats${params}`, { signal });
 }
 
 // 全局健康检查，不挂在任何工作区维度下，故意不加 tenantId 参数。
-export async function getHealth(): Promise<HealthStatus> {
-  return fetchJSON<HealthStatus>("/api/health");
+export async function getHealth(signal?: AbortSignal): Promise<HealthStatus> {
+  return fetchJSON<HealthStatus>("/api/health", { signal });
 }
 
-export async function getDocuments(tenantId: string, kbId?: string): Promise<DocumentList> {
+export async function getDocuments(
+  tenantId: string,
+  kbId?: string,
+  signal?: AbortSignal
+): Promise<DocumentList> {
   const params = kbId ? `?kb_id=${encodeURIComponent(kbId)}` : "";
-  return fetchJSON<DocumentList>(`/api/tenants/${tenantId}/documents${params}`);
+  return fetchJSON<DocumentList>(`/api/tenants/${tenantId}/documents${params}`, { signal });
 }
 
 export async function deleteDocument(
@@ -200,7 +248,14 @@ export async function uploadFiles(
   }
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(body || `${res.status} ${res.statusText}`);
+    let message = body || `${res.status} ${res.statusText}`;
+    try {
+      const parsed = JSON.parse(body);
+      if (parsed && typeof parsed.error === "string") message = parsed.error;
+    } catch {
+      // 非 JSON 响应，直接用原始文本
+    }
+    throw new Error(message);
   }
   return res.json();
 }
@@ -210,11 +265,12 @@ export async function uploadFiles(
 export async function getChunks(
   tenantId: string,
   source: string,
-  kbId?: string
+  kbId?: string,
+  signal?: AbortSignal
 ): Promise<ChunkListResponse> {
   const params = new URLSearchParams({ source });
   if (kbId) params.set("kb_id", kbId);
-  return fetchJSON<ChunkListResponse>(`/api/tenants/${tenantId}/chunks?${params}`);
+  return fetchJSON<ChunkListResponse>(`/api/tenants/${tenantId}/chunks?${params}`, { signal });
 }
 
 export async function updateChunk(

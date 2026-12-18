@@ -74,7 +74,7 @@ class RAGChainManager:
             
             return result
         except Exception as e:
-            logger.error(f"运行会话检索链时出错: {e}")
+            logger.exception(f"运行会话检索链时出错")
             # 回退到简单检索
             return self._simple_rag_query(query)
     
@@ -121,7 +121,7 @@ class RAGChainManager:
             return result
         
         except Exception as e:
-            logger.error(f"执行简单RAG查询时出错: {e}")
+            logger.exception(f"执行简单RAG查询时出错")
             return {
                 "query": query,
                 "answer": f"处理查询时出错: {str(e)}",
@@ -138,7 +138,7 @@ class RAGChainManager:
             logger.info("检索器已更新")
         
         except Exception as e:
-            logger.error(f"更新检索器时出错: {e}")
+            logger.exception(f"更新检索器时出错")
 
 
 class MultiModalRAGChainManager(RAGChainManager):
@@ -197,7 +197,7 @@ class MultiModalRAGChainManager(RAGChainManager):
             return result
         
         except Exception as e:
-            logger.error(f"执行多模态查询时出错: {e}")
+            logger.exception(f"执行多模态查询时出错")
             # 回退到常规查询
             return self.run_qa_chain(query)
     

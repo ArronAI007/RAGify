@@ -25,7 +25,7 @@ export async function POST(
     }
 
     const result = await callBackend(`/api/tenants/${tenantId}/index`, payload, {
-      timeout: 120_000, headers: { Authorization: `Bearer ${token}` },
+      timeout: 30_000, headers: { Authorization: `Bearer ${token}` },
     });
     return NextResponse.json(result);
   } catch (e) {

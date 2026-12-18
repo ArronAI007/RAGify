@@ -1,4 +1,8 @@
 from typing import List, Dict, Any, Optional, Union
+import functools
+import os
+import threading
+
 from langchain_core.documents import Document
 from langchain_community.vectorstores import Chroma, FAISS
 from langchain_core.vectorstores import VectorStore
@@ -9,22 +13,55 @@ import logging
 logger = logging.getLogger("ragify.core.vectorstores")
 
 
+def _disk_signature(persist_directory: str, store_type: str) -> tuple:
+    """FAISS 索引文件的时间戳，用来发现进程外（如 CLI）对索引的修改。"""
+    if store_type != "faiss":
+        return ()
+    signature = []
+    for name in ("index.faiss", "index.pkl"):
+        try:
+            signature.append(os.stat(os.path.join(persist_directory, name)).st_mtime_ns)
+        except OSError:
+            signature.append(0)
+    return tuple(signature)
+
+
+def _locked(write: bool = False):
+    """同一个 VectorStoreManager 实例的读写串行化；写操作后刷新磁盘时间戳。"""
+    def decorator(method):
+        @functools.wraps(method)
+        def wrapper(self, *args, **kwargs):
+            with self._lock:
+                result = method(self, *args, **kwargs)
+                if write:
+                    self._disk_signature = _disk_signature(
+                        self.persist_directory, self.vectorstore_type
+                    )
+                return result
+        return wrapper
+    return decorator
+
+
 class VectorStoreManager:
     """
     向量存储管理器，负责文档的向量化存储和检索
     """
     
-    def __init__(self):
+    def __init__(self, persist_directory: Optional[str] = None):
         self.config = get_config()
         self.vectorstore_type = self.config.get("vectorstore.type", "chromadb")
-        self.persist_directory = self.config.get("vectorstore.persist_directory", "./vectorstore")
+        self.persist_directory = persist_directory or self.config.get(
+            "vectorstore.persist_directory", "./vectorstore"
+        )
         self.collection_name = self.config.get("vectorstore.collection_name", "ragify_documents")
+        self._lock = threading.RLock()
         
         # 初始化嵌入生成器
         self.embedding_generator = EmbeddingGenerator()
         
         # 初始化向量存储
         self.vectorstore = self._initialize_vectorstore()
+        self._disk_signature = _disk_signature(self.persist_directory, self.vectorstore_type)
     
     def _initialize_vectorstore(self) -> Optional[VectorStore]:
         """
@@ -41,7 +78,8 @@ class VectorStoreManager:
                     )
                     logger.info(f"成功加载现有的Chroma向量存储，集合: {self.collection_name}")
                     return vectorstore
-                except Exception:
+                except Exception as e:
+                    logger.warning(f"加载现有Chroma向量存储失败，将创建新的: {e}")
                     # 如果加载失败，创建新的
                     logger.info(f"创建新的Chroma向量存储，集合: {self.collection_name}")
                     return Chroma(
@@ -52,7 +90,6 @@ class VectorStoreManager:
             
             elif self.vectorstore_type == "faiss":
                 # FAISS向量存储
-                import os
                 index_file = os.path.join(self.persist_directory, "index.faiss")
                 pkl_file = os.path.join(self.persist_directory, "index.pkl")
                 if os.path.exists(index_file) and os.path.exists(pkl_file):
@@ -65,7 +102,7 @@ class VectorStoreManager:
                         logger.info("成功加载现有的FAISS向量存储")
                         return vectorstore
                     except Exception as e:
-                        logger.error(f"加载FAISS向量存储失败: {e}")
+                        logger.exception(f"加载FAISS向量存储失败")
                         logger.info("将创建新的FAISS向量存储")
                         return None
                 else:
@@ -81,9 +118,10 @@ class VectorStoreManager:
                 )
         
         except Exception as e:
-            logger.error(f"初始化向量存储时出错: {e}")
+            logger.exception(f"初始化向量存储时出错")
             return None
     
+    @_locked(write=True)
     def add_documents(self, documents: List[Document]) -> List[str]:
         """
         向向量存储添加文档
@@ -139,9 +177,10 @@ class VectorStoreManager:
                 return doc_ids
             
         except Exception as e:
-            logger.error(f"添加文档到向量存储时出错: {e}")
+            logger.exception(f"添加文档到向量存储时出错")
             return []
     
+    @_locked()
     def similarity_search(self, query: str, k: int = 3, **kwargs) -> List[Document]:
         """
         执行相似度搜索
@@ -164,9 +203,10 @@ class VectorStoreManager:
             return results
         
         except Exception as e:
-            logger.error(f"相似度搜索时出错: {e}")
+            logger.exception(f"相似度搜索时出错")
             return []
     
+    @_locked()
     def similarity_search_with_score(self, query: str, k: int = 3, score_threshold: float = None) -> List[tuple[Document, float]]:
         """
         执行带分数的相似度搜索
@@ -194,14 +234,22 @@ class VectorStoreManager:
                 if self.vectorstore_type == "chromadb":
                     results = [(doc, score) for doc, score in results if score <= (1 - score_threshold)]
                 else:
-                    results = [(doc, score) for doc, score in results if score >= score_threshold]
+                    # FAISS 默认返回平方 L2 距离（越小越相似）；对归一化向量，
+                    # 余弦相似度 = 1 - 距离 / 2。统一转成 [0, 1] 的相似度分数
+                    # （越大越相关）再按阈值过滤，否则会把最相关的结果筛掉。
+                    scored = [
+                        (doc, max(0.0, min(1.0, 1.0 - float(score) / 2.0)))
+                        for doc, score in results
+                    ]
+                    results = [(doc, score) for doc, score in scored if score >= score_threshold]
             
             return results
         
         except Exception as e:
-            logger.error(f"带分数的相似度搜索时出错: {e}")
+            logger.exception(f"带分数的相似度搜索时出错")
             return []
     
+    @_locked(write=True)
     def clear(self) -> bool:
         """
         清除向量存储中的所有文档
@@ -237,9 +285,10 @@ class VectorStoreManager:
             return True
         
         except Exception as e:
-            logger.error(f"清空向量存储时出错: {e}")
+            logger.exception(f"清空向量存储时出错")
             return False
     
+    @_locked()
     def get_sources(self) -> list[dict[str, str]]:
         """获取已索引文档的来源信息"""
         try:
@@ -280,7 +329,7 @@ class VectorStoreManager:
                 return list(sources.values())
             return []
         except Exception as e:
-            logger.error(f"获取文档来源时出错: {e}")
+            logger.exception(f"获取文档来源时出错")
             return []
 
     def get_document_count(self) -> int:
@@ -291,9 +340,10 @@ class VectorStoreManager:
             sources = self.get_sources()
             return len(sources)
         except Exception as e:
-            logger.error(f"获取文档数量时出错: {e}")
+            logger.exception(f"获取文档数量时出错")
             return 0
 
+    @_locked()
     def get_chunks_by_source(self, source: str) -> list[dict]:
         """获取指定源文件的所有分块内容及ID"""
         chunks: list[dict] = []
@@ -332,9 +382,10 @@ class VectorStoreManager:
                         })
             return chunks
         except Exception as e:
-            logger.error(f"获取分块时出错: {e}")
+            logger.exception(f"获取分块时出错")
             return chunks
 
+    @_locked(write=True)
     def update_chunk_content(self, chunk_id: str, new_content: str) -> bool:
         """更新指定分块的内容，重新嵌入并保存"""
         try:
@@ -369,9 +420,10 @@ class VectorStoreManager:
             logger.info(f"更新分块 {chunk_id} 成功")
             return True
         except Exception as e:
-            logger.error(f"更新分块时出错: {e}")
+            logger.exception(f"更新分块时出错")
             return False
 
+    @_locked(write=True)
     def delete_by_source(self, source: str) -> int:
         """删除指定源文件的所有分块，无需重建索引。返回删除的分块数。"""
         try:
@@ -409,5 +461,30 @@ class VectorStoreManager:
 
             return 0
         except Exception as e:
-            logger.error(f"按源删除分块时出错: {e}")
+            logger.exception(f"按源删除分块时出错")
             return 0
+
+
+# 按向量库目录复用 VectorStoreManager，避免每个请求都从磁盘重新加载
+# FAISS 索引。磁盘文件时间戳变化（比如 CLI 另一个进程写了索引）时自动重建。
+_managers: dict[str, VectorStoreManager] = {}
+_managers_lock = threading.Lock()
+
+
+def get_vectorstore_manager(persist_directory: Optional[str] = None) -> VectorStoreManager:
+    path = persist_directory or get_config().get("vectorstore.persist_directory", "./vectorstore")
+    key = os.path.realpath(path)
+    with _managers_lock:
+        vm = _managers.get(key)
+        if vm is not None:
+            if _disk_signature(path, vm.vectorstore_type) == vm._disk_signature:
+                return vm
+        vm = VectorStoreManager(persist_directory=path)
+        _managers[key] = vm
+        return vm
+
+
+def drop_vectorstore_manager(persist_directory: str) -> None:
+    key = os.path.realpath(persist_directory)
+    with _managers_lock:
+        _managers.pop(key, None)

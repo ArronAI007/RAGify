@@ -7,6 +7,14 @@ export interface IndexingSummary {
   vectorstore_type: string;
 }
 
+export interface IndexJobStatus {
+  job_id?: string;
+  kb_id?: string;
+  status: "idle" | "running" | "succeeded" | "failed";
+  summary?: IndexingSummary | null;
+  error?: string | null;
+}
+
 export interface QueryResult {
   response: string;
   response_generated: boolean;
@@ -39,7 +47,6 @@ export interface TopSource {
 export interface SystemStats {
   store_type: string;
   collection_name: string;
-  persist_directory: string;
   doc_count: number;
 }
 

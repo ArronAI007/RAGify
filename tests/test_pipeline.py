@@ -9,8 +9,11 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from langchain_core.documents import Document
 
 from ragify.mcp.base import PipelineComponent, Pipeline
 
@@ -70,6 +73,51 @@ class TestPipelineComponent(unittest.TestCase):
         self.assertEqual(info["name"], "add_one")
         self.assertEqual(info["type"], "AddOneComponent")
         self.assertTrue(info["enabled"])
+
+
+class TestRetrieverComponent(unittest.TestCase):
+    """测试 RetrieverComponent 的分数阈值处理"""
+
+    def _fake_config(self, threshold=0.7):
+        values = {"retrieval.k": 3, "retrieval.score_threshold": threshold}
+        cfg = MagicMock()
+        cfg.get.side_effect = lambda key, default=None: values.get(key, default)
+        return cfg
+
+    @patch("ragify.mcp.components.get_config")
+    @patch("ragify.mcp.components.get_vectorstore_manager")
+    def test_none_score_threshold_falls_back_to_config(self, mock_vsm_cls, mock_get_config):
+        from ragify.mcp.components import RetrieverComponent
+
+        mock_get_config.return_value = self._fake_config(0.7)
+        mock_vsm = MagicMock()
+        mock_vsm.similarity_search_with_score.return_value = [(Document(page_content="d", metadata={}), 0.9)]
+        mock_vsm_cls.return_value = mock_vsm
+
+        comp = RetrieverComponent()
+        result = comp.run({"query": "q", "score_threshold": None})
+
+        mock_vsm.similarity_search_with_score.assert_called_once_with(
+            query="q", k=3, score_threshold=0.7
+        )
+        self.assertEqual(result["retrieved_documents"][0].metadata["retrieval_score"], 0.9)
+
+    @patch("ragify.mcp.components.get_config")
+    @patch("ragify.mcp.components.get_vectorstore_manager")
+    def test_explicit_score_threshold_overrides_config(self, mock_vsm_cls, mock_get_config):
+        from ragify.mcp.components import RetrieverComponent
+
+        mock_get_config.return_value = self._fake_config(0.7)
+        mock_vsm = MagicMock()
+        mock_vsm.similarity_search_with_score.return_value = []
+        mock_vsm_cls.return_value = mock_vsm
+
+        comp = RetrieverComponent()
+        comp.run({"query": "q", "score_threshold": 0.5})
+
+        mock_vsm.similarity_search_with_score.assert_called_once_with(
+            query="q", k=3, score_threshold=0.5
+        )
 
 
 class TestPipeline(unittest.TestCase):

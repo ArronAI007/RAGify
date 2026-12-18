@@ -10,7 +10,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -26,15 +26,41 @@ def default_database_url() -> str:
 
 @lru_cache(maxsize=8)
 def get_engine(database_url: str) -> Engine:
-    if database_url.startswith("sqlite:///") and database_url != "sqlite:///:memory:":
+    if database_url.startswith("sqlite:///"):
         db_file = database_url[len("sqlite:///"):]
-        Path(db_file).parent.mkdir(parents=True, exist_ok=True)
+        if db_file != ":memory:":
+            Path(db_file).parent.mkdir(parents=True, exist_ok=True)
     connect_args = {"check_same_thread": False} if database_url.startswith("sqlite:") else {}
-    return create_engine(database_url, connect_args=connect_args)
+    engine = create_engine(database_url, connect_args=connect_args)
+    if database_url.startswith("sqlite:"):
+        _configure_sqlite(engine, is_memory=database_url == "sqlite:///:memory:")
+    return engine
+
+
+def _configure_sqlite(engine: Engine, is_memory: bool) -> None:
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        try:
+            # 并发写入时等待锁而不是立即抛 database is locked
+            cursor.execute("PRAGMA busy_timeout=5000")
+            if not is_memory:
+                # WAL 允许读不阻塞写、写不阻塞读
+                cursor.execute("PRAGMA journal_mode=WAL")
+        finally:
+            cursor.close()
+
+
+@lru_cache(maxsize=8)
+def _get_session_factory(database_url: str):
+    return sessionmaker(
+        bind=get_engine(database_url),
+        autoflush=False,
+        autocommit=False,
+        expire_on_commit=False,
+    )
 
 
 def get_session(database_url: str | None = None) -> Session:
     url = database_url or default_database_url()
-    engine = get_engine(url)
-    factory = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
-    return factory()
+    return _get_session_factory(url)()

@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import {
   indexFiles, clearIndex, getStats, uploadFiles, getDocuments,
   listKBs, createKB, deleteKB, deleteDocument, getChunks, updateChunk,
+  isAbortError,
 } from "@/lib/api";
 import type { SystemStats, DocumentInfo, KnowledgeBase, ChunkInfo } from "@/types";
 
@@ -77,30 +78,67 @@ export default function KnowledgeBasePage() {
   const [progress, setProgress] = useState(0);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const chunksReqRef = useRef<AbortController | null>(null);
 
-  // 切换工作区时清空选中的知识库——否则会带着上一个工作区的 kbId 去
-  // 请求新工作区的数据，交给 loadKBs 的自动选中逻辑重新接管。
-  useEffect(() => { setSelectedKBId(null); }, [tenantId]);
-
-  const loadKBs = useCallback(async () => {
+  // 切换工作区时同步清空旧工作区的状态（在渲染阶段调整，确保接下来的
+  // effect 不会再用旧 kbId 去请求新工作区），再交给 loadKBs 自动选中。
+  const [lastTenantId, setLastTenantId] = useState(tenantId);
+  if (lastTenantId !== tenantId) {
+    setLastTenantId(tenantId);
+    setSelectedKBId(null);
+    setKBs([]);
+    setStats(null);
+    setDocuments([]);
+    setExpandedDoc(null);
+    setChunks([]);
+    setEditingChunkId(null);
     setKBsLoading(true);
+  }
+
+  const [lastKBId, setLastKBId] = useState<string | null>(selectedKBId);
+  if (lastKBId !== selectedKBId) {
+    setLastKBId(selectedKBId);
+    setExpandedDoc(null);
+    setChunks([]);
+    setChunksLoading(false);
+    setEditingChunkId(null);
+    setDocsLoading(selectedKBId !== null);
+  }
+
+  const reloadKBs = useCallback(async () => {
     try {
       const res = await listKBs(tenantId);
       setKBs(res.knowledge_bases);
-      if (res.knowledge_bases.length > 0 && !selectedKBId) {
-        setSelectedKBId(res.knowledge_bases[0].id);
-      }
-    } catch {
-    } finally {
-      setKBsLoading(false);
+      setSelectedKBId((prev) =>
+        prev ?? (res.knowledge_bases.length > 0 ? res.knowledge_bases[0].id : null)
+      );
+    } catch (e) {
+      if (isAbortError(e)) return;
+      toast.error("加载知识库失败", { description: e instanceof Error ? e.message : "请重试" });
     }
-  }, [tenantId, selectedKBId]);
+  }, [tenantId]);
 
-  useEffect(() => { loadKBs(); }, [loadKBs]);
+  useEffect(() => {
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const res = await listKBs(tenantId, controller.signal);
+        setKBs(res.knowledge_bases);
+        setSelectedKBId((prev) =>
+          prev ?? (res.knowledge_bases.length > 0 ? res.knowledge_bases[0].id : null)
+        );
+      } catch (e) {
+        if (isAbortError(e)) return;
+        toast.error("加载知识库失败", { description: e instanceof Error ? e.message : "请重试" });
+      } finally {
+        if (!controller.signal.aborted) setKBsLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [tenantId]);
 
-  const loadDocs = useCallback(async () => {
+  const reloadDocs = useCallback(async () => {
     if (!selectedKBId) return;
-    setDocsLoading(true);
     try {
       const [s, docs] = await Promise.all([
         getStats(tenantId, selectedKBId),
@@ -108,13 +146,39 @@ export default function KnowledgeBasePage() {
       ]);
       setStats(s);
       setDocuments(docs.documents);
-    } catch {
-    } finally {
-      setDocsLoading(false);
+    } catch (e) {
+      setStats(null);
+      setDocuments([]);
+      toast.error("加载文档列表失败", { description: e instanceof Error ? e.message : "请重试" });
     }
   }, [tenantId, selectedKBId]);
 
-  useEffect(() => { loadDocs(); }, [loadDocs]);
+  useEffect(() => {
+    if (!selectedKBId) return;
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const [s, docs] = await Promise.all([
+          getStats(tenantId, selectedKBId, controller.signal),
+          getDocuments(tenantId, selectedKBId, controller.signal),
+        ]);
+        setStats(s);
+        setDocuments(docs.documents);
+      } catch (e) {
+        if (isAbortError(e)) return;
+        setStats(null);
+        setDocuments([]);
+        toast.error("加载文档列表失败", { description: e instanceof Error ? e.message : "请重试" });
+      } finally {
+        if (!controller.signal.aborted) setDocsLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [tenantId, selectedKBId]);
+
+  useEffect(() => {
+    return () => chunksReqRef.current?.abort();
+  }, [tenantId, selectedKBId]);
 
   const selectedKB = kbs.find((k) => k.id === selectedKBId);
 
@@ -186,8 +250,8 @@ export default function KnowledgeBasePage() {
       toast.success(
         `已上传并索引 ${result.saved.length} 个文件（${indexResult.total_chunks_generated} 个分块）`
       );
-      await loadDocs();
-      loadKBs();
+      await reloadDocs();
+      reloadKBs();
     } catch (e) {
       toast.error("操作失败", { description: e instanceof Error ? e.message : "请重试" });
     } finally {
@@ -226,21 +290,28 @@ export default function KnowledgeBasePage() {
   };
 
   const handleToggleExpand = async (source: string) => {
+    chunksReqRef.current?.abort();
+    chunksReqRef.current = null;
     if (expandedDoc === source) {
       setExpandedDoc(null);
       setChunks([]);
+      setChunksLoading(false);
       return;
     }
+    const controller = new AbortController();
+    chunksReqRef.current = controller;
     setExpandedDoc(source);
+    setChunks([]);
     setChunksLoading(true);
     setEditingChunkId(null);
     try {
-      const res = await getChunks(tenantId, source, selectedKBId ?? undefined);
+      const res = await getChunks(tenantId, source, selectedKBId ?? undefined, controller.signal);
       setChunks(res.chunks);
-    } catch {
-      toast.error("加载分块失败");
+    } catch (e) {
+      if (isAbortError(e)) return;
+      toast.error("加载分块失败", { description: e instanceof Error ? e.message : "请重试" });
     } finally {
-      setChunksLoading(false);
+      if (!controller.signal.aborted) setChunksLoading(false);
     }
   };
 
@@ -281,8 +352,8 @@ export default function KnowledgeBasePage() {
       const result = await indexFiles(tenantId, [], true, selectedKBId);
       setProgress(100);
       toast.success(`已索引 ${result.total_documents_indexed} 个文档（${result.total_chunks_generated} 个分块）`);
-      await loadDocs();
-      loadKBs();
+      await reloadDocs();
+      reloadKBs();
     } catch (e) {
       toast.error("索引失败", { description: e instanceof Error ? e.message : "请检查后端服务" });
     } finally {
