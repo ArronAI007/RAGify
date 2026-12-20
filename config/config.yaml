@@ -91,7 +91,7 @@ agentic:
 # 检索配置
 retrieval:
   k: 3
-  score_threshold: 0.7
+  score_threshold: 0.3
   chunk_size: 1000
   chunk_overlap: 100
 

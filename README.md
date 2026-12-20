@@ -130,7 +130,7 @@ vectorstore:
 
 retrieval:
   k: 3
-  score_threshold: 0.7             # 按“相似度分数（越高越相关）”过滤
+  score_threshold: 0.3             # 按“相似度分数（越高越相关）”过滤
   chunk_size: 1000
   chunk_overlap: 100
 
