@@ -1,5 +1,7 @@
 from typing import List, Dict, Any, Optional, Union
 import os
+import subprocess
+import sys
 from ..config import get_config
 import logging
 
@@ -75,6 +77,87 @@ except ImportError as e:
     
     UnstructuredImageLoader = None
 
+
+
+_VISION_OCR_SOURCE = r"""
+import Foundation
+import Vision
+import AppKit
+
+let args = CommandLine.arguments
+guard args.count >= 2 else { exit(2) }
+let url = URL(fileURLWithPath: args[1])
+guard let image = NSImage(contentsOf: url),
+      let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    fputs("cannot load image", stderr)
+    exit(3)
+}
+let request = VNRecognizeTextRequest()
+request.recognitionLevel = .accurate
+request.usesLanguageCorrection = true
+request.recognitionLanguages = ["zh-Hans", "en-US"]
+let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+do {
+    try handler.perform([request])
+} catch {
+    fputs("vision error: \(error)", stderr)
+    exit(4)
+}
+let observations = request.results ?? []
+let sorted = observations.sorted { a, b in
+    let ay = a.boundingBox.midY
+    let by = b.boundingBox.midY
+    if abs(ay - by) > 0.01 { return ay > by }
+    return a.boundingBox.minX < b.boundingBox.minX
+}
+var lines: [String] = []
+for obs in sorted {
+    if let top = obs.topCandidates(1).first {
+        lines.append(top.string)
+    }
+}
+print(lines.joined(separator: "\n"))
+"""
+
+
+def _ocr_with_vision(file_path: str) -> Optional[str]:
+    """使用 macOS 原生 Vision 框架做中英文 OCR（无需额外安装 OCR 依赖）。"""
+    if sys.platform != "darwin":
+        return None
+    import shutil
+    swiftc = shutil.which("swiftc")
+    if not swiftc:
+        return None
+    cache_dir = "vectorstore"
+    os.makedirs(cache_dir, exist_ok=True)
+    src_path = os.path.join(cache_dir, ".ocr_vision.swift")
+    bin_path = os.path.join(cache_dir, ".ocr_vision")
+    try:
+        need_compile = not os.path.exists(bin_path) or not os.path.exists(src_path)
+        if not need_compile:
+            with open(src_path, "r", encoding="utf-8") as f:
+                need_compile = f.read() != _VISION_OCR_SOURCE
+        if need_compile:
+            with open(src_path, "w", encoding="utf-8") as f:
+                f.write(_VISION_OCR_SOURCE)
+            result = subprocess.run(
+                [swiftc, src_path, "-o", bin_path],
+                capture_output=True, text=True, timeout=180,
+            )
+            if result.returncode != 0:
+                logger.warning("编译 macOS Vision OCR helper 失败: %s", result.stderr[:500])
+                return None
+        result = subprocess.run(
+            [bin_path, file_path], capture_output=True, text=True, timeout=180
+        )
+        if result.returncode != 0:
+            logger.warning("Vision OCR 执行失败: %s", result.stderr[:500])
+            return None
+        text = result.stdout.strip()
+        return text if text else None
+    except Exception as e:
+        logger.warning("Vision OCR 异常: %s", e)
+        return None
 
 class MultiModalDocumentLoader:
     """
@@ -235,14 +318,13 @@ class MultiModalDocumentLoader:
         width, height = img.size
 
         content = ""
-        ocr_used = False
+        ocr_engine: Optional[str] = None
 
-        # Try OCR with preprocessing for better accuracy
+        # 1) pytesseract（若已安装 tesseract 及中文语言包）
         try:
             import pytesseract
             from PIL import ImageEnhance, ImageFilter
 
-            # Convert to grayscale and enhance contrast
             if img.mode in ("RGBA", "LA", "P"):
                 img = img.convert("RGB")
             gray = img.convert("L")
@@ -252,14 +334,23 @@ class MultiModalDocumentLoader:
             text = pytesseract.image_to_string(sharp, lang="chi_sim+eng")
             if text and text.strip():
                 content = text.strip()
-                ocr_used = True
-                logger.info(f"OCR extracted {len(content)} chars from: {file_path}")
+                ocr_engine = "pytesseract"
         except ImportError:
-            logger.debug("pytesseract not installed, using metadata fallback")
+            logger.debug("pytesseract not installed, trying other OCR engines")
         except Exception as e:
-            logger.debug(f"OCR failed for {file_path}: {e}")
+            logger.debug(f"pytesseract OCR failed for {file_path}: {e}")
 
+        # 2) macOS 原生 Vision OCR（截图/中文识别效果好，无需额外依赖）
         if not content:
+            text = _ocr_with_vision(file_path)
+            if text and text.strip():
+                content = text.strip()
+                ocr_engine = "vision"
+
+        ocr_used = bool(ocr_engine)
+        if ocr_used:
+            logger.info(f"OCR({ocr_engine}) extracted {len(content)} chars from: {file_path}")
+        else:
             basename = os.path.basename(file_path)
             content = (
                 f"[Image: {basename}]\n"
@@ -267,7 +358,7 @@ class MultiModalDocumentLoader:
                 f"Format: {img.format or ext}\n"
                 f"Mode: {img.mode}"
             )
-            logger.info(f"Indexed by metadata: {file_path}")
+            logger.info(f"No OCR text extracted, indexed by metadata: {file_path}")
 
         doc = Document(
             page_content=content,
@@ -279,6 +370,7 @@ class MultiModalDocumentLoader:
                 "height": height,
                 "format": img.format or ext,
                 "ocr_used": ocr_used,
+                "ocr_engine": ocr_engine,
             },
         )
         return [doc]

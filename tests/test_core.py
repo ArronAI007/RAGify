@@ -209,6 +209,46 @@ class TestDocumentLoaderErrorReporting(unittest.TestCase):
             self.assertIn("bad.docx", str(ctx.exception))
 
 
+class TestImageLoaderOcr(unittest.TestCase):
+    def _fake_config(self):
+        cfg = MagicMock()
+        cfg.get.side_effect = lambda key, default=None: {
+            "multimodal.enabled": True,
+            "multimodal.image_processor.enabled": True,
+        }.get(key, default)
+        return cfg
+
+    @patch("ragify.core.document_loaders.get_config")
+    @patch("ragify.core.document_loaders._ocr_with_vision", return_value="识别出的截图文字")
+    def test_load_image_uses_ocr_text(self, _mock_vision, mock_config):
+        mock_config.return_value = self._fake_config()
+        from ragify.core.document_loaders import MultiModalDocumentLoader
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "shot.png")
+            Image.new("RGB", (20, 10), "white").save(path)
+            docs = MultiModalDocumentLoader().load_file(path)
+        self.assertEqual(len(docs), 1)
+        self.assertEqual(docs[0].page_content, "识别出的截图文字")
+        self.assertTrue(docs[0].metadata["ocr_used"])
+        self.assertEqual(docs[0].metadata["ocr_engine"], "vision")
+
+    @patch("ragify.core.document_loaders.get_config")
+    @patch("ragify.core.document_loaders._ocr_with_vision", return_value=None)
+    def test_load_image_falls_back_to_metadata(self, _mock_vision, mock_config):
+        mock_config.return_value = self._fake_config()
+        from ragify.core.document_loaders import MultiModalDocumentLoader
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "shot.png")
+            Image.new("RGB", (20, 10), "white").save(path)
+            docs = MultiModalDocumentLoader().load_file(path)
+        self.assertIn("[Image: shot.png]", docs[0].page_content)
+        self.assertFalse(docs[0].metadata["ocr_used"])
+
+
 class TestPdfLoader(unittest.TestCase):
     """PDF 使用 pdftext（pypdfium2）解析"""
 

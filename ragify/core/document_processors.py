@@ -166,8 +166,14 @@ class MultiModalDocumentProcessor:
 
             return chunk_docs
         else:
-            # 没有OCR文本，返回使用新元数据的文档副本
-            return [Document(page_content=document.page_content, metadata=new_metadata)]
+            # 没有单独 OCR 文本（例如图片本身内容就是 OCR 文本或元数据）时，
+            # 仍走常规分块流程，保证 chunk_index / chunk_total 等元数据完整
+            chunk_docs = self.document_processor.process_document(
+                Document(page_content=document.page_content, metadata=new_metadata)
+            )
+            for chunk in chunk_docs:
+                chunk.metadata["is_multimodal"] = True
+            return chunk_docs
     
     def process_multimodal_documents(self, documents: List[Document]) -> List[Document]:
         """

@@ -148,6 +148,7 @@ agentic:
 - `retrieval.score_threshold` 以相似度（越大越相关，范围 `[0, 1]`）为准，FAISS 的平方 L2 距离会先换算成相似度再过滤。
 - 除 FAISS 外也支持 ChromaDB（需安装 `[vectorstores]` 额外依赖）。
 - PDF 解析使用 `pdftext`（底层 `pypdfium2`），已包含在主依赖中；扫描版 PDF 不做 OCR。
+- 图片（png/jpg/jpeg/gif/bmp/webp/tiff/tif）支持上传并做 OCR：macOS 自动使用系统 Vision 框架（需安装 Xcode Command Line Tools，提供 `swiftc`）；其他平台可安装 `tesseract` 与 `tesseract-ocr-chi-sim` 中文包，再安装 `uv pip install -e ".[ocr]"` 启用 pytesseract。
 - Web「系统设置」支持配置国内外主流模型供应商（OpenAI、Anthropic、Gemini、DeepSeek、通义千问、Kimi、GLM、豆包、文心、混元、MiniMax、Grok、硅基流动、OpenRouter、Ollama 等），保存后写入 `config/config.yaml`；通过页面保存的 API Key 使用 Fernet 加密存储为 `api_key_encrypted`，接口只返回掩码。
 - API Key 加密主密钥优先使用环境变量 `RAGIFY_CONFIG_SECRET`，未设置时自动生成 `vectorstore/.config_secret`（权限 600，已被 git 忽略）；多实例部署需配置相同的 `RAGIFY_CONFIG_SECRET`。
 

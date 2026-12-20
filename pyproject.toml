@@ -65,6 +65,9 @@ vectorstores = [
   "chromadb",
   "faiss-cpu",
 ]
+ocr = [
+  "pytesseract>=0.3.10",
+]
 dev = [
   "pytest",
   "black",
