@@ -111,7 +111,7 @@ function NavLinks({
                   }}
                   aria-label="新建会话"
                   title="新建会话"
-                  className="shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors hover:bg-primary/20"
                 >
                   <Plus className="h-4 w-4" />
                 </Link>
