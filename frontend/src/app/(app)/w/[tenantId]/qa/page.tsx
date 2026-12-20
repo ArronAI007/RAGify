@@ -92,6 +92,7 @@ export default function QAPage() {
   const [kbs, setKBs] = useState<KnowledgeBase[]>([]);
   const [mode, setMode] = useState<QAMode>("standard");
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
+  const [sourceDrawer, setSourceDrawer] = useState<{ sources: TopSource[]; index: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sendControllerRef = useRef<AbortController | null>(null);
   const convReqRef = useRef<AbortController | null>(null);
@@ -106,6 +107,7 @@ export default function QAPage() {
     setMessages([]);
     setLoading(false);
     setCurrentConversationId(null);
+    setSourceDrawer(null);
   }
 
   // URL 中不再带会话 id（例如点击左侧「智能问答」新建会话）时清空当前会话
@@ -158,6 +160,7 @@ export default function QAPage() {
     setCurrentConversationId(null);
     setMessages([]);
     setInput("");
+    setSourceDrawer(null);
   }, []);
 
   // 左侧栏点击「智能问答」时通过事件通知清空当前会话
@@ -454,9 +457,7 @@ export default function QAPage() {
                     <MessageBubble
                       key={msg.id}
                       message={msg}
-                      tenantId={tenantId}
-                      kbs={kbs}
-                      fallbackKbId={kbId}
+                      onShowSources={(sources, index) => setSourceDrawer({ sources, index })}
                     />
                   ))}
                   {loading && (
@@ -515,6 +516,81 @@ export default function QAPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Sheet
+        open={sourceDrawer !== null}
+        onOpenChange={(open) => {
+          if (!open) setSourceDrawer(null);
+        }}
+      >
+        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
+          <SheetHeader className="border-b border-border px-4 py-4">
+            <SheetTitle>引用来源（{sourceDrawer?.sources.length ?? 0}）</SheetTitle>
+          </SheetHeader>
+          <div className="flex-1 space-y-3 overflow-y-auto p-4">
+            {sourceDrawer?.sources.map((source: TopSource, i: number) => {
+              const docName = source.document
+                || (source.source ? source.source.split("/").pop() : "")
+                || "未知文档";
+              const sourceKbId = source.kb_id ?? kbId ?? undefined;
+              const kbName = source.kb_name
+                || (sourceKbId ? kbs.find((kb) => kb.id === sourceKbId)?.name : undefined)
+                || "-";
+              const active = i === sourceDrawer.index;
+              return (
+                <div
+                  key={`${source.source ?? docName}-${source.chunk_index ?? i}-${i}`}
+                  className={`rounded-xl border px-3.5 py-3 text-xs ${
+                    active ? "border-primary/40 bg-primary/5" : "border-border bg-background/50"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/10 px-1.5 text-[11px] font-medium text-primary">
+                      {i + 1}
+                    </span>
+                    <span className="text-muted-foreground">
+                      知识库：
+                      {sourceKbId ? (
+                        <Link
+                          href={`/w/${tenantId}/knowledge-base?kb=${encodeURIComponent(sourceKbId)}`}
+                          className="text-primary underline-offset-2 hover:underline"
+                        >
+                          {kbName}
+                        </Link>
+                      ) : (
+                        <span className="text-foreground">{kbName}</span>
+                      )}
+                    </span>
+                    <span className="text-muted-foreground">
+                      文档：<span className="text-primary">{docName}</span>
+                    </span>
+                    <span className="text-muted-foreground">
+                      分块：
+                      <span className="text-foreground">
+                        {typeof source.chunk_index === "number"
+                          ? `#${source.chunk_index + 1}${typeof source.chunk_total === "number" ? `（共 ${source.chunk_total} 块）` : ""}`
+                          : "-"}
+                      </span>
+                    </span>
+                    <span className="ml-auto text-muted-foreground">
+                      {((source.score ?? 0) * 100).toFixed(0)}% 相关
+                    </span>
+                  </div>
+                  {source.content ? (
+                    <div className="mt-2 whitespace-pre-wrap rounded-lg bg-muted/50 px-3 py-2.5 text-sm leading-relaxed text-foreground/90">
+                      {source.content}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      历史会话未保存分块内容，重新提问可查看完整引用
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </SheetContent>
+      </Sheet>
     </motion.div>
   );
 }
@@ -641,14 +717,10 @@ function QASettingsPanel({
 
 function MessageBubble({
   message,
-  tenantId,
-  kbs,
-  fallbackKbId,
+  onShowSources,
 }: {
   message: ChatMessage;
-  tenantId: string;
-  kbs: KnowledgeBase[];
-  fallbackKbId: string | null;
+  onShowSources: (sources: TopSource[], index: number) => void;
 }) {
   const isUser = message.role === "user";
   const hasToolCalls = message.tool_calls && message.tool_calls.length > 0;
@@ -693,63 +765,33 @@ function MessageBubble({
         </div>
 
         {message.sources && message.sources.length > 0 && (
-          <div className="mt-2 space-y-1">
-            <p className="text-xs font-medium text-muted-foreground">
-              <FileText className="mr-1 inline h-3 w-3" />
-              引用来源
-            </p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onShowSources(message.sources!, 0)}
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-background/60 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-primary/30 hover:text-foreground"
+            >
+              <FileText className="h-3 w-3" />
+              引用来源 {message.sources.length}
+            </button>
             {message.sources.map((source: TopSource, i: number) => {
               const docName = source.document
                 || (source.source ? source.source.split("/").pop() : "")
                 || "未知文档";
-              const kbId = source.kb_id ?? fallbackKbId ?? undefined;
-              const kbName = source.kb_name
-                || (kbId ? kbs.find((kb) => kb.id === kbId)?.name : undefined)
-                || "-";
               return (
-                <div
+                <button
                   key={`${source.source ?? docName}-${source.chunk_index ?? i}-${i}`}
-                  className="rounded-lg bg-background/50 px-3 py-2 text-xs"
+                  type="button"
+                  onClick={() => onShowSources(message.sources!, i)}
+                  title={docName}
+                  className="inline-flex max-w-[220px] items-center gap-1 truncate rounded-full bg-primary/5 px-2.5 py-1 text-xs text-primary transition-colors hover:bg-primary/10"
                 >
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="text-muted-foreground">
-                      知识库：
-                      {kbId ? (
-                        <Link
-                          href={`/w/${tenantId}/knowledge-base?kb=${encodeURIComponent(kbId)}`}
-                          className="text-primary underline-offset-2 hover:underline"
-                        >
-                          {kbName}
-                        </Link>
-                      ) : (
-                        <span className="text-foreground">{kbName}</span>
-                      )}
-                    </span>
-                    <span className="text-muted-foreground">
-                      文档：<span className="text-primary">{docName}</span>
-                    </span>
-                    <span className="text-muted-foreground">
-                      分块：
-                      <span className="text-foreground">
-                        {typeof source.chunk_index === "number"
-                          ? `#${source.chunk_index + 1}${typeof source.chunk_total === "number" ? `（共 ${source.chunk_total} 块）` : ""}`
-                          : "-"}
-                      </span>
-                    </span>
-                    <span className="ml-auto text-muted-foreground">
-                      {((source.score ?? 0) * 100).toFixed(0)}% 相关
-                    </span>
-                  </div>
-                  {source.content ? (
-                    <div className="mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md bg-muted/40 px-2.5 py-2 leading-relaxed text-muted-foreground">
-                      {source.content}
-                    </div>
-                  ) : (
-                    <p className="mt-1 text-muted-foreground/70">
-                      历史会话未保存分块内容，重新提问可查看完整引用
-                    </p>
-                  )}
-                </div>
+                  <span className="shrink-0">[{i + 1}]</span>
+                  <span className="truncate">
+                    {docName}
+                    {typeof source.chunk_index === "number" ? ` #${source.chunk_index + 1}` : ""}
+                  </span>
+                </button>
               );
             })}
           </div>
