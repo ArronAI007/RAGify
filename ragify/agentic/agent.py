@@ -11,6 +11,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from ..config import get_config
+from ..core.exceptions import InsufficientKnowledgeError
 from ..core.language_models import LanguageModelManager
 from ..core.vectorstores import get_vectorstore_manager
 from .skills import SkillRegistry
@@ -244,11 +245,12 @@ def _dedupe_sources(sources: list[dict]) -> list[dict]:
 
 
 BASE_SYSTEM_PROMPT = (
-    "你是一个智能知识库助手，可以使用工具来检索信息和执行操作。\n"
-    "当用户询问知识库中的内容时，必须先使用 retrieve_docs 工具检索文档。\n"
-    "如果检索结果不相关或为空，尝试更换关键词、拆解问题后重新检索，而不是直接放弃。\n"
-    "当需要进行数学计算时，使用 calculator 工具。\n"
-    "基于检索结果给出准确、有引用来源的回答；如果检索结果不足以支撑答案，明确告知用户。"
+    "你是一个智能知识库助手，只能依据知识库检索到的文档回答用户问题。\n"
+    "回答任何问题前必须先使用 retrieve_docs 工具检索知识库文档，禁止使用知识库之外的知识回答。\n"
+    "如果检索结果不相关或为空，可以尝试更换关键词、拆解问题后重新检索；仍然没有结果时，"
+    "必须明确说明知识库中没有相关资料，不能自行作答。\n"
+    "回答必须标注引用来源，例如 [来源: 文件名]。\n"
+    "仅在用户明确要求计算时使用 calculator 工具，计算结果不能替代知识库依据。"
 )
 
 REFLECTION_PROMPT = (
@@ -328,22 +330,22 @@ class AgenticRAG:
             raw_tool_calls = getattr(response, "tool_calls", []) or []
 
             if not raw_tool_calls and content:
-                if self.reflection_enabled and self.retrieved_sources:
+                sources = _dedupe_sources(self.retrieved_sources)
+                if not sources:
+                    raise InsufficientKnowledgeError(
+                        "知识库中未检索到与问题相关的内容，无法基于知识库生成回答"
+                    )
+                if self.reflection_enabled:
                     content = self._reflect(messages, content)
                 return {
                     "response": content,
                     "tool_calls": tool_call_log,
-                    "sources": _dedupe_sources(self.retrieved_sources),
+                    "sources": sources,
                     "iterations": iteration + 1,
                 }
 
             if not raw_tool_calls:
-                return {
-                    "response": "智能体未能生成有效的回答。请重试。",
-                    "tool_calls": tool_call_log,
-                    "sources": _dedupe_sources(self.retrieved_sources),
-                    "iterations": iteration + 1,
-                }
+                raise RuntimeError("智能体未能生成有效的回答")
 
             # Append the assistant message that requested tool calls
             messages.append(response)
@@ -366,7 +368,7 @@ class AgenticRAG:
                         entry["output"] = str(result)
                     except Exception as e:
                         logger.exception(f"工具 {name} 执行出错")
-                        entry["output"] = f"工具执行错误: {e}"
+                        raise RuntimeError(f"工具 {name} 执行失败: {e}") from e
                 else:
                     entry["output"] = f"未知工具: {name}"
 

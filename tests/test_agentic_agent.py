@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from ragify.agentic.agent import AgenticRAG, _dedupe_sources, _retrieve_docs
+from ragify.core.exceptions import InsufficientKnowledgeError
 
 
 def _fake_config(overrides: dict | None = None):
@@ -146,15 +147,20 @@ class TestAgenticRAGRun(unittest.TestCase):
     @patch("ragify.agentic.agent.get_config")
     def test_skill_match_is_folded_into_system_prompt(self, mock_get_config, mock_vsm_cls, mock_lmm_cls):
         mock_llm = self._make_agent(mock_get_config, mock_vsm_cls, mock_lmm_cls)
+        tool_call_response = MagicMock()
+        tool_call_response.content = ""
+        tool_call_response.tool_calls = [
+            {"name": "retrieve_docs", "args": {"query": "总结"}, "id": "call_1"}
+        ]
         final_response = MagicMock()
         final_response.content = "摘要内容"
         final_response.tool_calls = []
-        mock_llm.invoke.return_value = final_response
+        mock_llm.invoke.side_effect = [tool_call_response, final_response]
 
         agent = AgenticRAG(kb_id="kb1")
         agent.run("请帮我总结一下这份文档")
 
-        sent_messages = mock_llm.invoke.call_args[0][0]
+        sent_messages = mock_llm.invoke.call_args_list[0][0][0]
         system_prompt = sent_messages[0].content
         self.assertIn("summarization", system_prompt)
 
@@ -163,15 +169,35 @@ class TestAgenticRAGRun(unittest.TestCase):
     @patch("ragify.agentic.agent.get_config")
     def test_reflection_disabled_by_default_skips_extra_llm_call(self, mock_get_config, mock_vsm_cls, mock_lmm_cls):
         mock_llm = self._make_agent(mock_get_config, mock_vsm_cls, mock_lmm_cls)
+        tool_call_response = MagicMock()
+        tool_call_response.content = ""
+        tool_call_response.tool_calls = [
+            {"name": "retrieve_docs", "args": {"query": "普通问题"}, "id": "call_1"}
+        ]
         final_response = MagicMock()
         final_response.content = "答案"
         final_response.tool_calls = []
-        mock_llm.invoke.return_value = final_response
+        mock_llm.invoke.side_effect = [tool_call_response, final_response]
 
         agent = AgenticRAG(kb_id="kb1")
         agent.run("普通问题")
 
-        self.assertEqual(mock_llm.invoke.call_count, 1)
+        # 1 次检索工具调用 + 1 次最终回答，没有额外的反思调用
+        self.assertEqual(mock_llm.invoke.call_count, 2)
+
+    @patch("ragify.agentic.agent.LanguageModelManager")
+    @patch("ragify.agentic.agent.get_vectorstore_manager")
+    @patch("ragify.agentic.agent.get_config")
+    def test_refuses_answer_without_knowledge_retrieval(self, mock_get_config, mock_vsm_cls, mock_lmm_cls):
+        mock_llm = self._make_agent(mock_get_config, mock_vsm_cls, mock_lmm_cls)
+        final_response = MagicMock()
+        final_response.content = "模型自身知识回答"
+        final_response.tool_calls = []
+        mock_llm.invoke.return_value = final_response
+
+        agent = AgenticRAG(kb_id="kb1")
+        with self.assertRaises(InsufficientKnowledgeError):
+            agent.run("普通问题")
 
     @patch("ragify.agentic.agent.LanguageModelManager")
     @patch("ragify.agentic.agent.get_vectorstore_manager")

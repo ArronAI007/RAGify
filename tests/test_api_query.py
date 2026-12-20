@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from ragify.api.dependencies import get_kb_manager, get_tenant_manager, get_user_manager
 from ragify.api.main import app
+from ragify.core.exceptions import InsufficientKnowledgeError
 from ragify.core.kb_manager import KBManager
 from ragify.core.tenant_manager import TenantManager
 from ragify.core.user_manager import UserManager
@@ -152,6 +153,34 @@ class TestQueryRoutes(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 500)
         self.assertIn("embedding 服务 401", res.json()["detail"])
+
+    @patch("ragify.api.routers.query.QueryPipeline")
+    def test_query_without_knowledge_returns_400(self, mock_pipeline_cls):
+        mock_pipeline = MagicMock()
+        mock_pipeline.run.side_effect = InsufficientKnowledgeError("知识库中未检索到相关内容")
+        mock_pipeline_cls.return_value = mock_pipeline
+
+        res = self.client.post(
+            f"/api/tenants/{self.tenant_id}/query",
+            json={"query": "问题"},
+            headers=self._auth(self.owner_token),
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("知识库中未检索到相关内容", res.json()["detail"])
+
+    @patch("ragify.api.routers.query.AgenticRAG")
+    def test_agentic_query_without_knowledge_returns_400(self, mock_agent_cls):
+        mock_agent = MagicMock()
+        mock_agent.run.side_effect = InsufficientKnowledgeError("知识库中未检索到相关内容")
+        mock_agent_cls.return_value = mock_agent
+
+        res = self.client.post(
+            f"/api/tenants/{self.tenant_id}/query/agentic",
+            json={"query": "问题"},
+            headers=self._auth(self.owner_token),
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("知识库中未检索到相关内容", res.json()["detail"])
 
     @patch("ragify.api.routers.query.AgenticRAG")
     def test_agentic_query_failure_returns_500_with_detail(self, mock_agent_cls):

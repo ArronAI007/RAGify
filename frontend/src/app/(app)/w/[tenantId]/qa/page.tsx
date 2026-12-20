@@ -150,11 +150,22 @@ export default function QAPage() {
           tenantId, query, k, undefined, kbId ?? undefined, controller.signal
         );
         if (controller.signal.aborted) return;
+        // 来源以实际检索到的全部文档为准（query_summary.top_sources 只保留前 3 个）
+        const sourceMap = new Map<string, number>();
+        for (const doc of result.retrieved_documents ?? []) {
+          const src = doc.metadata?.source;
+          if (src && !sourceMap.has(src)) {
+            sourceMap.set(src, doc.metadata?.retrieval_score ?? 0);
+          }
+        }
+        const sources = sourceMap.size > 0
+          ? Array.from(sourceMap, ([source, score]) => ({ source, score }))
+          : result.query_summary.top_sources;
         appendIfStillActive({
           id: generateId(),
           role: "assistant",
           content: result.response,
-          sources: result.query_summary.top_sources,
+          sources,
           timestamp: new Date(),
         });
       }

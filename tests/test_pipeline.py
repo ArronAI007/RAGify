@@ -162,6 +162,18 @@ class TestPipelineErrorPropagation(unittest.TestCase):
         self.assertIn("boom", str(ctx.exception))
 
 
+class TestResponseGeneratorGrounding(unittest.TestCase):
+    @patch("ragify.core.LanguageModelManager")
+    def test_no_context_raises_insufficient_knowledge(self, mock_lmm_cls):
+        from ragify.core.exceptions import InsufficientKnowledgeError
+        from ragify.mcp.components import ResponseGeneratorComponent
+
+        comp = ResponseGeneratorComponent()
+        with self.assertRaises(InsufficientKnowledgeError):
+            comp.run({"query": "问题", "retrieved_documents": []})
+        mock_lmm_cls.return_value.generate_response.assert_not_called()
+
+
 class TestPipeline(unittest.TestCase):
     """测试 Pipeline 类"""
 

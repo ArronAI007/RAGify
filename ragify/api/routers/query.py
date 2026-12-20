@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from ..dependencies import get_kb_manager, resolve_kb_path, require_membership
 from ..schemas import AgenticQueryRequest, QueryRequest
 from ...agentic import AgenticRAG
+from ...core.exceptions import InsufficientKnowledgeError
 from ...core.kb_manager import KBManager
 from ...core.tenant_manager import Membership
 from ...mcp import QueryPipeline
@@ -33,6 +34,8 @@ def query(
             "score_threshold": body.score_threshold,
             "persist_directory": persist_directory,
         })
+    except InsufficientKnowledgeError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception("查询失败")
         raise HTTPException(status_code=500, detail=str(e)) from e
@@ -76,6 +79,8 @@ def agentic_query(
     )
     try:
         return agent.run(body.query, chat_history=body.chat_history)
+    except InsufficientKnowledgeError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception("Agentic 查询失败")
         raise HTTPException(status_code=500, detail=str(e)) from e

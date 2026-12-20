@@ -9,6 +9,7 @@ from ..core import (
 )
 from ..core.vectorstores import get_vectorstore_manager
 from ..config import get_config
+from ..core.exceptions import InsufficientKnowledgeError
 import os
 import logging
 
@@ -369,15 +370,18 @@ class ResponseGeneratorComponent(PipelineComponent):
         query = data["query"]
         context_docs = data.get("retrieved_documents", [])
         
+        if not context_docs:
+            raise InsufficientKnowledgeError(
+                "知识库中未检索到与问题相关的内容，无法基于知识库生成回答"
+            )
+
         logger.info(f"生成响应，使用 {len(context_docs)} 个检索到的文档")
         
         # 创建RAG提示并生成响应
-        if context_docs:
-            prompt = self.language_model_manager.create_rag_prompt(query, context_docs)
-        else:
-            prompt = query
-        
+        prompt = self.language_model_manager.create_rag_prompt(query, context_docs)
         response = self.language_model_manager.generate_response(prompt)
+        if not response or not str(response).strip():
+            raise RuntimeError("模型返回了空回答")
         
         data["response"] = response
         data["response_generated"] = True
