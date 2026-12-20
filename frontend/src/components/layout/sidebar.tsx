@@ -20,6 +20,7 @@ import {
   Sparkles,
   Menu,
   Trash2,
+  Plus,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -79,27 +80,43 @@ function NavLinks({
         const href = isQA ? `/w/${tenantId}/qa?new=1` : item.href;
         return (
           <div key={item.href}>
-            <Link
-              href={href}
-              onClick={() => {
-                if (isQA) {
-                  window.dispatchEvent(new Event("ragify:new-conversation"));
-                }
-                onNavigate?.();
-              }}
-              className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
-                isActive
-                  ? "bg-primary/10 text-primary"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
+            <div className="flex items-center gap-1">
+              <Link
+                href={href}
+                onClick={() => {
+                  if (isQA) {
+                    window.dispatchEvent(new Event("ragify:new-conversation"));
+                  }
+                  onNavigate?.();
+                }}
+                className={cn(
+                  "flex flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
+                  isActive
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                )}
+              >
+                <item.icon className="h-4 w-4" />
+                {item.label}
+                {isActive && (
+                  <div className="ml-auto h-1.5 w-1.5 rounded-full bg-primary" />
+                )}
+              </Link>
+              {isQA && (
+                <Link
+                  href={`/w/${tenantId}/qa?new=1`}
+                  onClick={() => {
+                    window.dispatchEvent(new Event("ragify:new-conversation"));
+                    onNavigate?.();
+                  }}
+                  aria-label="新建会话"
+                  title="新建会话"
+                  className="shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <Plus className="h-4 w-4" />
+                </Link>
               )}
-            >
-              <item.icon className="h-4 w-4" />
-              {item.label}
-              {isActive && (
-                <div className="ml-auto h-1.5 w-1.5 rounded-full bg-primary" />
-              )}
-            </Link>
+            </div>
             {isQA && (
               <div className="ml-3 mt-1 space-y-0.5 border-l border-border pl-3">
                 {conversations.length === 0 ? (
