@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Send,
@@ -19,8 +19,6 @@ import {
   Calculator,
   FolderPlus,
   Folder,
-  History,
-  Trash2,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -40,17 +38,14 @@ import {
   agenticQuery,
   listKBs,
   isAbortError,
-  listConversations,
   getConversation,
   createConversation,
   saveConversation,
-  deleteConversation,
 } from "@/lib/api";
 import { toast } from "sonner";
 import type {
   ChatMessage,
   ConversationMessage,
-  ConversationSummary,
   TopSource,
   ToolCall,
   KnowledgeBase,
@@ -83,19 +78,12 @@ function toWireMessage(msg: ChatMessage): ConversationMessage {
   return { ...msg, timestamp };
 }
 
-function formatConversationTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 export default function QAPage() {
   const { tenantId } = useParams<{ tenantId: string }>();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const conversationParam = searchParams.get("c");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -103,9 +91,7 @@ export default function QAPage() {
   const [kbId, setKbId] = useState<string | null>(null);
   const [kbs, setKBs] = useState<KnowledgeBase[]>([]);
   const [mode, setMode] = useState<QAMode>("standard");
-  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sendControllerRef = useRef<AbortController | null>(null);
   const convReqRef = useRef<AbortController | null>(null);
@@ -119,9 +105,18 @@ export default function QAPage() {
     setKbId(null);
     setMessages([]);
     setLoading(false);
-    setConversations([]);
     setCurrentConversationId(null);
-    setHistoryOpen(false);
+  }
+
+  // URL 中不再带会话 id（例如点击左侧「智能问答」新建会话）时清空当前会话
+  const [lastConvParam, setLastConvParam] = useState<string | null>(conversationParam);
+  if (lastConvParam !== conversationParam) {
+    setLastConvParam(conversationParam);
+    if (!conversationParam) {
+      setCurrentConversationId(null);
+      setMessages([]);
+      setLoading(false);
+    }
   }
 
   // 切换工作区/卸载时中止未完成的请求，避免迟到响应被误写进新工作区的对话。
@@ -154,34 +149,51 @@ export default function QAPage() {
     return () => controller.abort();
   }, [tenantId]);
 
-  // 加载历史会话列表（后端按 updated_at 倒序返回），并恢复最近一条会话
+  const resetToNewConversation = useCallback(() => {
+    sendControllerRef.current?.abort();
+    sendControllerRef.current = null;
+    convReqRef.current?.abort();
+    convReqRef.current = null;
+    setLoading(false);
+    setCurrentConversationId(null);
+    setMessages([]);
+    setInput("");
+  }, []);
+
+  // 左侧栏点击「智能问答」时通过事件通知清空当前会话
   useEffect(() => {
+    const handler = () => resetToNewConversation();
+    window.addEventListener("ragify:new-conversation", handler);
+    return () => window.removeEventListener("ragify:new-conversation", handler);
+  }, [resetToNewConversation]);
+
+  // 根据 URL 的 ?c=<会话ID> 加载对应会话（来自左侧栏历史会话点击）
+  useEffect(() => {
+    if (!conversationParam) return;
+    if (conversationParam === currentConversationId) return;
+    sendControllerRef.current?.abort();
+    convReqRef.current?.abort();
     const controller = new AbortController();
+    convReqRef.current = controller;
     (async () => {
       try {
-        const res = await listConversations(tenantId, controller.signal);
+        const detail = await getConversation(tenantId, conversationParam, controller.signal);
         if (controller.signal.aborted) return;
-        setConversations(res.conversations);
-        const latest = res.conversations[0];
-        if (latest) {
-          const detail = await getConversation(tenantId, latest.id, controller.signal);
-          if (controller.signal.aborted) return;
-          setCurrentConversationId(detail.id);
-          setMessages(detail.messages.map(toChatMessage));
-          if (detail.kb_id) setKbId(detail.kb_id);
-          if (detail.mode === "standard" || detail.mode === "agentic") {
-            setMode(detail.mode);
-          }
+        setCurrentConversationId(detail.id);
+        setMessages(detail.messages.map(toChatMessage));
+        if (detail.kb_id) setKbId(detail.kb_id);
+        if (detail.mode === "standard" || detail.mode === "agentic") {
+          setMode(detail.mode);
         }
       } catch (e) {
         if (isAbortError(e)) return;
-        toast.error("加载会话记录失败", {
+        toast.error("加载会话失败", {
           description: e instanceof Error ? e.message : "请重试",
         });
       }
     })();
     return () => controller.abort();
-  }, [tenantId]);
+  }, [tenantId, conversationParam, currentConversationId]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -212,9 +224,8 @@ export default function QAPage() {
         });
         if (tenantRef.current !== tenant) return;
         setCurrentConversationId(saved.id);
-        const listRes = await listConversations(tenant);
-        if (tenantRef.current !== tenant) return;
-        setConversations(listRes.conversations);
+        window.dispatchEvent(new Event("ragify:conversations-updated"));
+        router.replace(`/w/${tenant}/qa?c=${saved.id}`);
       } catch (e) {
         if (isAbortError(e)) return;
         toast.error("保存会话记录失败", {
@@ -222,7 +233,7 @@ export default function QAPage() {
         });
       }
     },
-    [currentConversationId]
+    [currentConversationId, router]
   );
 
   const handleSend = useCallback(async () => {
@@ -344,55 +355,8 @@ export default function QAPage() {
   };
 
   const handleNewConversation = () => {
-    sendControllerRef.current?.abort();
-    sendControllerRef.current = null;
-    convReqRef.current?.abort();
-    convReqRef.current = null;
-    setLoading(false);
-    setCurrentConversationId(null);
-    setMessages([]);
-    setHistoryOpen(false);
-  };
-
-  const handleSelectConversation = async (conversationId: string) => {
-    sendControllerRef.current?.abort();
-    sendControllerRef.current = null;
-    setLoading(false);
-    convReqRef.current?.abort();
-    const controller = new AbortController();
-    convReqRef.current = controller;
-    try {
-      const detail = await getConversation(tenantId, conversationId, controller.signal);
-      if (controller.signal.aborted) return;
-      setCurrentConversationId(detail.id);
-      setMessages(detail.messages.map(toChatMessage));
-      if (detail.kb_id) setKbId(detail.kb_id);
-      if (detail.mode === "standard" || detail.mode === "agentic") {
-        setMode(detail.mode);
-      }
-      setHistoryOpen(false);
-    } catch (e) {
-      if (isAbortError(e)) return;
-      toast.error("加载会话失败", {
-        description: e instanceof Error ? e.message : "请重试",
-      });
-    }
-  };
-
-  const handleDeleteConversation = async (conversationId: string) => {
-    try {
-      await deleteConversation(tenantId, conversationId);
-      setConversations((prev) => prev.filter((c) => c.id !== conversationId));
-      if (currentConversationId === conversationId) {
-        setCurrentConversationId(null);
-        setMessages([]);
-      }
-      toast.success("会话已删除");
-    } catch (e) {
-      toast.error("删除会话失败", {
-        description: e instanceof Error ? e.message : "请重试",
-      });
-    }
+    resetToNewConversation();
+    router.push(`/w/${tenantId}/qa?new=1`);
   };
 
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -420,63 +384,6 @@ export default function QAPage() {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => setHistoryOpen(true)}>
-            <History className="mr-2 h-4 w-4" />
-            历史会话
-          </Button>
-          <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
-            <SheetContent side="left" className="flex w-80 flex-col p-0 sm:max-w-sm">
-              <SheetHeader className="border-b border-border px-4 py-4">
-                <div className="flex items-center justify-between gap-2">
-                  <SheetTitle>历史会话</SheetTitle>
-                  <Button size="sm" variant="outline" onClick={handleNewConversation}>
-                    新会话
-                  </Button>
-                </div>
-              </SheetHeader>
-              <div className="flex-1 overflow-y-auto p-2">
-                {conversations.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-muted-foreground">
-                    暂无历史会话
-                  </p>
-                ) : (
-                  <div className="space-y-1">
-                    {conversations.map((conv) => (
-                      <div
-                        key={conv.id}
-                        className={`group flex items-center gap-2 rounded-lg px-3 py-2 ${
-                          conv.id === currentConversationId
-                            ? "bg-primary/10"
-                            : "hover:bg-accent"
-                        }`}
-                      >
-                        <button
-                          className="min-w-0 flex-1 text-left"
-                          onClick={() => handleSelectConversation(conv.id)}
-                        >
-                          <p className="truncate text-sm font-medium">{conv.title}</p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            {formatConversationTime(conv.updated_at)} · {conv.message_count} 条消息
-                          </p>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="删除会话"
-                          className="shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleDeleteConversation(conv.id);
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </SheetContent>
-          </Sheet>
           <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
             <Button
               variant="outline"
