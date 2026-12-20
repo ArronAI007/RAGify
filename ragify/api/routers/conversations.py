@@ -1,4 +1,5 @@
 import logging
+import os
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -6,6 +7,7 @@ from ..dependencies import get_conversation_manager, get_kb_manager, require_mem
 from ..schemas import CreateConversationRequest, UpdateConversationRequest
 from ...core.conversation_manager import ConversationManager
 from ...core.kb_manager import KBManager
+from ...core.vectorstores import get_vectorstore_manager
 from ...core.tenant_manager import Membership
 
 logger = logging.getLogger("ragify.api.routers.conversations")
@@ -45,17 +47,66 @@ def create_conversation(
     )
 
 
+def _enrich_conversation_sources(
+    conversation: dict, tenant_id: str, kb_manager: KBManager
+) -> dict:
+    """为历史会话中缺少分块内容的引用，按文档路径 + 分块号从向量库反查补齐。"""
+    fallback_kb_id = conversation.get("kb_id")
+    kb_cache: dict[str, object] = {}
+
+    def _get_kb(kb_id: str | None):
+        if not kb_id:
+            return None
+        if kb_id not in kb_cache:
+            kb_cache[kb_id] = kb_manager.get(kb_id, tenant_id)
+        return kb_cache[kb_id]
+
+    for message in conversation.get("messages", []) or []:
+        if not isinstance(message, dict):
+            continue
+        for source in message.get("sources", []) or []:
+            if not isinstance(source, dict):
+                continue
+            kb_id = source.get("kb_id") or fallback_kb_id
+            kb = _get_kb(kb_id)
+            if kb is not None:
+                if not source.get("kb_id"):
+                    source["kb_id"] = kb_id
+                if not source.get("kb_name"):
+                    source["kb_name"] = kb.name
+            path = source.get("source") or ""
+            if path and not source.get("document"):
+                source["document"] = os.path.basename(path)
+            if (
+                not source.get("content")
+                and path
+                and isinstance(source.get("chunk_index"), int)
+                and kb_id
+                and kb is not None
+            ):
+                try:
+                    persist_dir = kb_manager.get_persist_dir(tenant_id, kb_id)
+                    vm = get_vectorstore_manager(persist_dir)
+                    content = vm.get_chunk_content(path, source["chunk_index"])
+                    if content:
+                        source["content"] = content
+                except Exception as e:
+                    logger.warning("补齐会话分块内容失败 %s#%s: %s", path, source.get("chunk_index"), e)
+    return conversation
+
+
 @router.get("/api/tenants/{tenant_id}/conversations/{conversation_id}")
 def get_conversation(
     tenant_id: str,
     conversation_id: str,
     membership: Membership = Depends(require_membership),
     manager: ConversationManager = Depends(get_conversation_manager),
+    kb_manager: KBManager = Depends(get_kb_manager),
 ) -> dict:
     conversation = manager.get_conversation(conversation_id, tenant_id, membership.user_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="会话不存在")
-    return conversation
+    return _enrich_conversation_sources(conversation, tenant_id, kb_manager)
 
 
 @router.put("/api/tenants/{tenant_id}/conversations/{conversation_id}")

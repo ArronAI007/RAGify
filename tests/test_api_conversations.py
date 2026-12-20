@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -124,7 +125,14 @@ class TestConversationRoutes(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 200)
         detail = res.json()
-        self.assertEqual(detail["messages"], messages)
+        self.assertEqual(len(detail["messages"]), 2)
+        self.assertEqual(detail["messages"][0], messages[0])
+        assistant_msg = detail["messages"][1]
+        self.assertEqual(assistant_msg["content"], messages[1]["content"])
+        # 读取时按会话所属知识库补齐引用里的知识库名与文档名
+        source = assistant_msg["sources"][0]
+        self.assertEqual(source["kb_name"], "默认知识库")
+        self.assertEqual(source["document"], "a.pdf")
 
         res = self.client.delete(
             f"{self._base()}/{conv['id']}", headers=self._auth(self.owner_token)
@@ -136,6 +144,42 @@ class TestConversationRoutes(unittest.TestCase):
             ).status_code,
             404,
         )
+
+    @patch("ragify.api.routers.conversations.get_vectorstore_manager")
+    def test_get_conversation_backfills_chunk_content(self, mock_get_vm):
+        mock_vm = MagicMock()
+        mock_vm.get_chunk_content.return_value = "这是旧会话引用的分块原文"
+        mock_get_vm.return_value = mock_vm
+        conv = self._create()
+        messages = [
+            {"id": "u1", "role": "user", "content": "问题", "timestamp": "2026-12-20T10:00:00Z"},
+            {
+                "id": "a1",
+                "role": "assistant",
+                "content": "答案",
+                "sources": [{
+                    "source": "/data/3adcbcecac01/a.pdf",
+                    "chunk_index": 5,
+                    "chunk_total": 10,
+                    "score": 0.8,
+                }],
+                "timestamp": "2026-12-20T10:00:01Z",
+            },
+        ]
+        self.client.put(
+            f"{self._base()}/{conv['id']}",
+            json={"messages": messages},
+            headers=self._auth(self.owner_token),
+        )
+        res = self.client.get(
+            f"{self._base()}/{conv['id']}", headers=self._auth(self.owner_token)
+        )
+        self.assertEqual(res.status_code, 200)
+        source = res.json()["messages"][1]["sources"][0]
+        self.assertEqual(source["content"], "这是旧会话引用的分块原文")
+        self.assertEqual(source["kb_name"], "默认知识库")
+        self.assertEqual(source["document"], "a.pdf")
+        mock_vm.get_chunk_content.assert_called_once_with("/data/3adcbcecac01/a.pdf", 5)
 
     def test_list_sorted_by_updated_at_desc(self):
         first = self._create()

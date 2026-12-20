@@ -339,6 +339,32 @@ class VectorStoreManager:
         return len(self.get_sources())
 
     @_locked()
+    def get_chunk_content(self, source: str, chunk_index: int) -> Optional[str]:
+        """按源文件路径 + 分块序号反查分块原文（用于补齐旧会话引用）。"""
+        try:
+            if not self.vectorstore:
+                return None
+            if self.vectorstore_type == "faiss":
+                for doc_id in self.vectorstore.index_to_docstore_id.values():
+                    doc = self.vectorstore.docstore.search(doc_id)
+                    if doc is None:
+                        continue
+                    md = doc.metadata or {}
+                    if md.get("source") == source and md.get("chunk_index") == chunk_index:
+                        return doc.page_content
+            elif self.vectorstore_type == "chromadb":
+                collection = self.vectorstore.get()
+                docs_list = collection.get("documents", []) or []
+                metas = collection.get("metadatas", []) or []
+                for i, meta in enumerate(metas):
+                    if meta.get("source") == source and meta.get("chunk_index") == chunk_index:
+                        return docs_list[i] if i < len(docs_list) else None
+            return None
+        except Exception as e:
+            logger.exception("按文档和分块号查询分块内容时出错")
+            raise RuntimeError(f"查询分块内容失败: {e}") from e
+
+    @_locked()
     def get_chunks_by_source(self, source: str) -> list[dict]:
         """获取指定源文件的所有分块内容及ID"""
         chunks: list[dict] = []
@@ -357,6 +383,8 @@ class VectorStoreManager:
                             "metadata": {
                                 "source": doc.metadata.get("source", ""),
                                 "file_type": doc.metadata.get("file_type", ""),
+                                "chunk_index": doc.metadata.get("chunk_index"),
+                                "chunk_total": doc.metadata.get("chunk_total"),
                             },
                         })
             elif self.vectorstore_type == "chromadb":
