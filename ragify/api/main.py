@@ -8,7 +8,7 @@ load_dotenv()
 
 from fastapi import FastAPI
 
-from .routers import auth, documents, health, invitations, kb, query, settings, tenants
+from .routers import auth, conversations, documents, health, invitations, kb, query, settings, tenants
 from ..core.kb_manager import KBManager
 from ..core.tenant_manager import TenantManager
 
@@ -22,6 +22,7 @@ app.include_router(tenants.router)
 app.include_router(invitations.router)
 app.include_router(health.router)
 app.include_router(settings.router)
+app.include_router(conversations.router)
 
 
 @app.on_event("startup")

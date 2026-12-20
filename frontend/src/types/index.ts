@@ -186,6 +186,29 @@ export interface ChatMessage {
   timestamp: Date;
 }
 
+export interface ConversationMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  sources?: TopSource[];
+  tool_calls?: ToolCall[];
+  timestamp: string;
+}
+
+export interface ConversationSummary {
+  id: string;
+  kb_id: string | null;
+  mode: "standard" | "agentic";
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+}
+
+export interface ConversationDetail extends ConversationSummary {
+  messages: ConversationMessage[];
+}
+
 export interface LLMConfig {
   provider: string;
   model_name: string;

@@ -3,7 +3,7 @@
 账户/租户模型设计出来之后再加对应的外键和迁移脚本。
 """
 
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -82,3 +82,18 @@ class TenantInvitationRow(Base):
     status: Mapped[str] = mapped_column(nullable=False)  # pending/accepted/revoked
     expires_at: Mapped[str] = mapped_column(nullable=False)
     created_at: Mapped[str] = mapped_column(nullable=False)
+
+
+class ConversationRow(Base):
+    """智能问答会话记录：按租户 + 用户隔离，消息以 JSON 文本保存。"""
+    __tablename__ = "conversations"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(nullable=False)
+    user_id: Mapped[str] = mapped_column(nullable=False)
+    kb_id: Mapped[str] = mapped_column(nullable=True)
+    mode: Mapped[str] = mapped_column(nullable=False, default="standard")
+    title: Mapped[str] = mapped_column(nullable=False, default="新会话")
+    messages_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    created_at: Mapped[str] = mapped_column(nullable=False)
+    updated_at: Mapped[str] = mapped_column(nullable=False)

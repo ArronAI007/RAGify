@@ -109,3 +109,16 @@ class SystemSettingsRequest(BaseModel):
     vectorstore: VectorStoreSettingsRequest
     retrieval: RetrievalSettingsRequest
     multimodal: MultimodalSettingsRequest
+
+
+class CreateConversationRequest(BaseModel):
+    kb_id: str | None = None
+    mode: str = "standard"
+    title: str | None = None
+
+
+class UpdateConversationRequest(BaseModel):
+    messages: list[dict]
+    kb_id: str | None = None
+    mode: str | None = None
+    title: str | None = None

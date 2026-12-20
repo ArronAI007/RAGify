@@ -15,6 +15,7 @@ import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from ..core.conversation_manager import ConversationManager
 from ..core.invitation_manager import InvitationManager
 from ..core.kb_manager import KBManager
 from ..core.security import decode_access_token
@@ -115,6 +116,10 @@ def get_tenant_manager() -> TenantManager:
 
 def get_invitation_manager() -> InvitationManager:
     return InvitationManager()
+
+
+def get_conversation_manager() -> ConversationManager:
+    return ConversationManager()
 
 
 def require_membership(
