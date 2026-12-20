@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Upload, FileText, Trash2, Loader2, Plus, Database,
@@ -103,6 +103,19 @@ export default function KnowledgeBasePage() {
     setChunksLoading(false);
     setEditingChunkId(null);
     setDocsLoading(selectedKBId !== null);
+  }
+
+  // 支持从问答引用跳转 ?kb=<id> 并选中对应知识库
+  const searchParams = useSearchParams();
+  const kbParam = searchParams.get("kb");
+  const [lastKbParam, setLastKbParam] = useState<string | null>(null);
+  if (
+    kbParam &&
+    kbParam !== lastKbParam &&
+    kbs.some((kb) => kb.id === kbParam)
+  ) {
+    setLastKbParam(kbParam);
+    setSelectedKBId(kbParam);
   }
 
   const reloadKBs = useCallback(async () => {

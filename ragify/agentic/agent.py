@@ -75,6 +75,7 @@ def _retrieve_docs(
                 "document": doc_name,
                 "chunk_index": chunk_index,
                 "chunk_total": chunk_total,
+                "content": doc.page_content,
                 "score": float(score),
             })
     return "\n\n---\n\n".join(parts)

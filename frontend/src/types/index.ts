@@ -114,6 +114,7 @@ export interface TopSource {
   kb_name?: string;
   chunk_index?: number;
   chunk_total?: number;
+  content?: string;
   score: number;
 }
 

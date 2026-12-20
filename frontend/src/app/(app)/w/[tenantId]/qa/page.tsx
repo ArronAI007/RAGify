@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -292,6 +293,7 @@ export default function QAPage() {
             kb_name: typeof md.kb_name === "string" ? md.kb_name : undefined,
             chunk_index: chunkIndex,
             chunk_total: typeof md.chunk_total === "number" ? md.chunk_total : undefined,
+            content: typeof doc.page_content === "string" ? doc.page_content : undefined,
             score: typeof md.retrieval_score === "number" ? md.retrieval_score : 0,
           });
         }
@@ -542,7 +544,13 @@ export default function QAPage() {
               ) : (
                 <div className="space-y-6 py-4">
                   {messages.map((msg) => (
-                    <MessageBubble key={msg.id} message={msg} />
+                    <MessageBubble
+                      key={msg.id}
+                      message={msg}
+                      tenantId={tenantId}
+                      kbs={kbs}
+                      fallbackKbId={kbId}
+                    />
                   ))}
                   {loading && (
                     <div className="flex items-center gap-3 px-1">
@@ -724,7 +732,17 @@ function QASettingsPanel({
   );
 }
 
-function MessageBubble({ message }: { message: ChatMessage }) {
+function MessageBubble({
+  message,
+  tenantId,
+  kbs,
+  fallbackKbId,
+}: {
+  message: ChatMessage;
+  tenantId: string;
+  kbs: KnowledgeBase[];
+  fallbackKbId: string | null;
+}) {
   const isUser = message.role === "user";
   const hasToolCalls = message.tool_calls && message.tool_calls.length > 0;
   // 兼容历史记录：答案正文中的 [来源: ...] 标记不展示，来源统一在下方引用区展示
@@ -777,28 +795,53 @@ function MessageBubble({ message }: { message: ChatMessage }) {
               const docName = source.document
                 || (source.source ? source.source.split("/").pop() : "")
                 || "未知文档";
+              const kbId = source.kb_id ?? fallbackKbId ?? undefined;
+              const kbName = source.kb_name
+                || (kbId ? kbs.find((kb) => kb.id === kbId)?.name : undefined)
+                || "-";
               return (
                 <div
                   key={`${source.source ?? docName}-${source.chunk_index ?? i}-${i}`}
-                  className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-background/50 px-3 py-2 text-xs"
+                  className="rounded-lg bg-background/50 px-3 py-2 text-xs"
                 >
-                  <span className="text-muted-foreground">
-                    知识库：<span className="text-foreground">{source.kb_name ?? "-"}</span>
-                  </span>
-                  <span className="text-muted-foreground">
-                    文档：<span className="text-primary">{docName}</span>
-                  </span>
-                  {typeof source.chunk_index === "number" && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="text-muted-foreground">
-                      分块：<span className="text-foreground">
-                        #{source.chunk_index + 1}
-                        {typeof source.chunk_total === "number" ? `（共 ${source.chunk_total} 块）` : ""}
+                      知识库：
+                      {kbId ? (
+                        <Link
+                          href={`/w/${tenantId}/knowledge-base?kb=${encodeURIComponent(kbId)}`}
+                          className="text-primary underline-offset-2 hover:underline"
+                        >
+                          {kbName}
+                        </Link>
+                      ) : (
+                        <span className="text-foreground">{kbName}</span>
+                      )}
+                    </span>
+                    <span className="text-muted-foreground">
+                      文档：<span className="text-primary">{docName}</span>
+                    </span>
+                    <span className="text-muted-foreground">
+                      分块：
+                      <span className="text-foreground">
+                        {typeof source.chunk_index === "number"
+                          ? `#${source.chunk_index + 1}${typeof source.chunk_total === "number" ? `（共 ${source.chunk_total} 块）` : ""}`
+                          : "-"}
                       </span>
                     </span>
+                    <span className="ml-auto text-muted-foreground">
+                      {((source.score ?? 0) * 100).toFixed(0)}% 相关
+                    </span>
+                  </div>
+                  {source.content ? (
+                    <div className="mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md bg-muted/40 px-2.5 py-2 leading-relaxed text-muted-foreground">
+                      {source.content}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-muted-foreground/70">
+                      历史会话未保存分块内容，重新提问可查看完整引用
+                    </p>
                   )}
-                  <span className="ml-auto text-muted-foreground">
-                    {((source.score ?? 0) * 100).toFixed(0)}% 相关
-                  </span>
                 </div>
               );
             })}

@@ -129,7 +129,17 @@ class TestQueryRoutes(unittest.TestCase):
     def test_agentic_query_delegates_to_agent(self, mock_agent_cls):
         mock_agent = MagicMock()
         mock_agent.run.return_value = {
-            "response": "答案", "tool_calls": [], "sources": [], "iterations": 1,
+            "response": "答案",
+            "tool_calls": [],
+            "sources": [{
+                "source": "/data/3adcbcecac01/a.pdf",
+                "document": "a.pdf",
+                "chunk_index": 2,
+                "chunk_total": 10,
+                "content": "分块内容",
+                "score": 0.9,
+            }],
+            "iterations": 1,
         }
         mock_agent_cls.return_value = mock_agent
 
@@ -140,7 +150,13 @@ class TestQueryRoutes(unittest.TestCase):
         )
 
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json()["response"], "答案")
+        body = res.json()
+        self.assertEqual(body["response"], "答案")
+        source = body["sources"][0]
+        self.assertEqual(source["kb_name"], "默认知识库")
+        self.assertEqual(source["document"], "a.pdf")
+        self.assertEqual(source["chunk_index"], 2)
+        self.assertEqual(source["content"], "分块内容")
         mock_agent.run.assert_called_once_with("问题", chat_history=None)
 
     @patch("ragify.api.routers.query.QueryPipeline")

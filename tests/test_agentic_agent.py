@@ -71,8 +71,8 @@ class TestRetrieveDocs(unittest.TestCase):
         text = _retrieve_docs("问题", sink=sink)
 
         self.assertEqual(sink, [
-            {"source": "docs/a.txt", "document": "a.txt", "chunk_index": None, "chunk_total": None, "score": 0.92},
-            {"source": "docs/b.txt", "document": "b.txt", "chunk_index": None, "chunk_total": None, "score": 0.81},
+            {"source": "docs/a.txt", "document": "a.txt", "chunk_index": None, "chunk_total": None, "content": "内容", "score": 0.92},
+            {"source": "docs/b.txt", "document": "b.txt", "chunk_index": None, "chunk_total": None, "content": "内容", "score": 0.81},
         ])
         self.assertIn("a.txt", text)
 
@@ -156,6 +156,7 @@ class TestAgenticRAGRun(unittest.TestCase):
             "document": "doc1.txt",
             "chunk_index": None,
             "chunk_total": None,
+            "content": "内容",
             "score": 0.88,
         }])
         self.assertEqual(result["response"], "RAG 是检索增强生成。")
