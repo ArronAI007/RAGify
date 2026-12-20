@@ -71,10 +71,10 @@ class TestRetrieveDocs(unittest.TestCase):
         text = _retrieve_docs("问题", sink=sink)
 
         self.assertEqual(sink, [
-            {"source": "docs/a.txt", "score": 0.92},
-            {"source": "docs/b.txt", "score": 0.81},
+            {"source": "docs/a.txt", "document": "a.txt", "chunk_index": None, "chunk_total": None, "score": 0.92},
+            {"source": "docs/b.txt", "document": "b.txt", "chunk_index": None, "chunk_total": None, "score": 0.81},
         ])
-        self.assertIn("docs/a.txt", text)
+        self.assertIn("a.txt", text)
 
     @patch("ragify.agentic.agent.get_config")
     @patch("ragify.agentic.agent.get_vectorstore_manager")
@@ -102,6 +102,18 @@ class TestDedupeSources(unittest.TestCase):
         self.assertEqual(result, [
             {"source": "a.txt", "score": 0.9},
             {"source": "b.txt", "score": 0.8},
+        ])
+
+    def test_keeps_different_chunks_of_same_source(self):
+        sources = [
+            {"source": "a.txt", "chunk_index": 0, "score": 0.9},
+            {"source": "a.txt", "chunk_index": 1, "score": 0.8},
+            {"source": "a.txt", "chunk_index": 0, "score": 0.5},
+        ]
+        result = _dedupe_sources(sources)
+        self.assertEqual(result, [
+            {"source": "a.txt", "chunk_index": 0, "score": 0.9},
+            {"source": "a.txt", "chunk_index": 1, "score": 0.8},
         ])
 
 
@@ -139,7 +151,13 @@ class TestAgenticRAGRun(unittest.TestCase):
         agent = AgenticRAG(kb_id="kb1")
         result = agent.run("什么是RAG")
 
-        self.assertEqual(result["sources"], [{"source": "kb/doc1.txt", "score": 0.88}])
+        self.assertEqual(result["sources"], [{
+            "source": "kb/doc1.txt",
+            "document": "doc1.txt",
+            "chunk_index": None,
+            "chunk_total": None,
+            "score": 0.88,
+        }])
         self.assertEqual(result["response"], "RAG 是检索增强生成。")
 
     @patch("ragify.agentic.agent.LanguageModelManager")

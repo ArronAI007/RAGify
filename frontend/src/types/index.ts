@@ -108,7 +108,12 @@ export interface RetrievedDocument {
 }
 
 export interface TopSource {
-  source: string;
+  source?: string;
+  document?: string;
+  kb_id?: string;
+  kb_name?: string;
+  chunk_index?: number;
+  chunk_total?: number;
   score: number;
 }
 

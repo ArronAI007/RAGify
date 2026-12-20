@@ -1,8 +1,9 @@
 import logging
+import os
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import get_kb_manager, resolve_kb_path, require_membership
+from ..dependencies import get_kb_manager, resolve_kb_id, resolve_kb_path, require_membership
 from ..schemas import AgenticQueryRequest, QueryRequest
 from ...agentic import AgenticRAG
 from ...core.exceptions import InsufficientKnowledgeError
@@ -22,9 +23,12 @@ def query(
     manager: KBManager = Depends(get_kb_manager),
 ) -> dict:
     try:
-        persist_directory = resolve_kb_path(manager, body.kb_id, tenant_id)
+        kb_id = resolve_kb_id(manager, body.kb_id, tenant_id)
+        persist_directory = resolve_kb_path(manager, kb_id, tenant_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    kb = manager.get(kb_id, tenant_id)
+    kb_name = kb.name if kb else ""
     pipeline = QueryPipeline()
 
     try:
@@ -43,11 +47,17 @@ def query(
     retrieved = result.get("retrieved_documents", [])
     docs_out = []
     for doc in retrieved:
+        source = doc.metadata.get("source", "")
         docs_out.append({
             "page_content": doc.page_content,
             "metadata": {
-                "source": doc.metadata.get("source", ""),
+                "source": source,
+                "document": os.path.basename(source) if source else "",
+                "kb_id": kb_id,
+                "kb_name": kb_name,
                 "file_type": doc.metadata.get("file_type", ""),
+                "chunk_index": doc.metadata.get("chunk_index"),
+                "chunk_total": doc.metadata.get("chunk_total"),
                 "retrieval_score": doc.metadata.get("retrieval_score", 0),
             },
         })
@@ -68,19 +78,34 @@ def agentic_query(
     manager: KBManager = Depends(get_kb_manager),
 ) -> dict:
     try:
-        persist_directory = resolve_kb_path(manager, body.kb_id, tenant_id)
+        kb_id = resolve_kb_id(manager, body.kb_id, tenant_id)
+        persist_directory = resolve_kb_path(manager, kb_id, tenant_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    kb = manager.get(kb_id, tenant_id)
+    kb_name = kb.name if kb else ""
 
     agent = AgenticRAG(
-        kb_id=body.kb_id,
+        kb_id=kb_id,
         max_iterations=body.max_iterations,
         persist_directory=persist_directory,
     )
     try:
-        return agent.run(body.query, chat_history=body.chat_history)
+        result = agent.run(body.query, chat_history=body.chat_history)
     except InsufficientKnowledgeError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception("Agentic 查询失败")
         raise HTTPException(status_code=500, detail=str(e)) from e
+
+    enriched_sources = []
+    for source in result.get("sources", []) or []:
+        src = source.get("source", "")
+        enriched_sources.append({
+            **source,
+            "document": source.get("document") or (os.path.basename(src) if src else ""),
+            "kb_id": kb_id,
+            "kb_name": kb_name,
+        })
+    result["sources"] = enriched_sources
+    return result

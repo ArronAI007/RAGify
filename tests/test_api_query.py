@@ -116,7 +116,10 @@ class TestQueryRoutes(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         body = res.json()
         self.assertEqual(body["response"], "答案")
-        self.assertEqual(body["retrieved_documents"][0]["metadata"]["source"], "a.txt")
+        md = body["retrieved_documents"][0]["metadata"]
+        self.assertEqual(md["source"], "a.txt")
+        self.assertEqual(md["document"], "a.txt")
+        self.assertEqual(md["kb_name"], "默认知识库")
         mock_pipeline.run.assert_called_once_with({
             "query": "什么是RAG", "k": 3, "score_threshold": None,
             "persist_directory": self.persist_directory,

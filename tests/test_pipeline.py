@@ -173,6 +173,21 @@ class TestResponseGeneratorGrounding(unittest.TestCase):
             comp.run({"query": "问题", "retrieved_documents": []})
         mock_lmm_cls.return_value.generate_response.assert_not_called()
 
+    @patch("ragify.core.LanguageModelManager")
+    def test_strips_source_markers_from_answer(self, mock_lmm_cls):
+        from ragify.mcp.components import ResponseGeneratorComponent
+
+        comp = ResponseGeneratorComponent()
+        comp.language_model_manager = MagicMock()
+        comp.language_model_manager.generate_response.return_value = (
+            "烟雾是含碳物质。[来源: /data/a.pdf]"
+        )
+        result = comp.run({
+            "query": "烟雾是什么",
+            "retrieved_documents": [Document(page_content="烟雾是含碳物质", metadata={"source": "/data/a.pdf"})],
+        })
+        self.assertEqual(result["response"], "烟雾是含碳物质。")
+
 
 class TestPipeline(unittest.TestCase):
     """测试 Pipeline 类"""

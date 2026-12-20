@@ -6,6 +6,8 @@ Avoids LangChain 1.0.5's broken agent framework
 
 import json
 import logging
+import os
+import re
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -61,9 +63,20 @@ def _retrieve_docs(
     parts: list[str] = []
     for i, (doc, score) in enumerate(results, 1):
         src = doc.metadata.get("source", "unknown")
-        parts.append(f"[文档 {i}] 来源: {src} (相关度分数: {score:.3f})\n{doc.page_content}")
+        doc_name = os.path.basename(src) if src else "unknown"
+        chunk_index = doc.metadata.get("chunk_index")
+        chunk_total = doc.metadata.get("chunk_total")
+        parts.append(
+            f"[文档 {i}] 文档: {doc_name} 分块: {chunk_index} (相关度分数: {score:.3f})\n{doc.page_content}"
+        )
         if sink is not None:
-            sink.append({"source": src, "score": float(score)})
+            sink.append({
+                "source": src,
+                "document": doc_name,
+                "chunk_index": chunk_index,
+                "chunk_total": chunk_total,
+                "score": float(score),
+            })
     return "\n\n---\n\n".join(parts)
 
 
@@ -238,9 +251,9 @@ def get_agentic_tools(
 
 def _dedupe_sources(sources: list[dict]) -> list[dict]:
     """Collapse repeated citations of the same source, keeping first-seen order."""
-    seen: dict[str, dict] = {}
+    seen: dict[tuple, dict] = {}
     for s in sources:
-        seen.setdefault(s["source"], s)
+        seen.setdefault((s.get("source"), s.get("chunk_index")), s)
     return list(seen.values())
 
 
@@ -249,7 +262,7 @@ BASE_SYSTEM_PROMPT = (
     "回答任何问题前必须先使用 retrieve_docs 工具检索知识库文档，禁止使用知识库之外的知识回答。\n"
     "如果检索结果不相关或为空，可以尝试更换关键词、拆解问题后重新检索；仍然没有结果时，"
     "必须明确说明知识库中没有相关资料，不能自行作答。\n"
-    "回答必须标注引用来源，例如 [来源: 文件名]。\n"
+    "不要在回答正文中输出 [来源: ...] 之类的引用标记，引用来源由系统单独展示。\n"
     "仅在用户明确要求计算时使用 calculator 工具，计算结果不能替代知识库依据。"
 )
 
@@ -337,6 +350,7 @@ class AgenticRAG:
                     )
                 if self.reflection_enabled:
                     content = self._reflect(messages, content)
+                content = re.sub(r"\s*\[来源[:：][^\]]*\]", "", str(content or "")).strip()
                 return {
                     "response": content,
                     "tool_calls": tool_call_log,

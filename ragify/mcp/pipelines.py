@@ -9,6 +9,7 @@ from .components import (
     ResponseGeneratorComponent
 )
 import logging
+import os
 
 logger = logging.getLogger("ragify.mcp.pipelines")
 
@@ -153,6 +154,9 @@ class QueryPipeline(Pipeline):
             "top_sources": [
                 {
                     "source": doc.metadata.get("source", "unknown"),
+                    "document": os.path.basename(doc.metadata.get("source", "") or ""),
+                    "chunk_index": doc.metadata.get("chunk_index"),
+                    "chunk_total": doc.metadata.get("chunk_total"),
                     "score": doc.metadata.get("retrieval_score", 0)
                 }
                 for doc in retrieved_docs[:3]  # 只显示前3个来源

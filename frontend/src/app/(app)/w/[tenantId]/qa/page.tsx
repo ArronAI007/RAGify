@@ -272,17 +272,30 @@ export default function QAPage() {
           tenantId, query, k, undefined, kbId ?? undefined, controller.signal
         );
         if (controller.signal.aborted) return;
-        // 来源以实际检索到的全部文档为准（query_summary.top_sources 只保留前 3 个）
-        const sourceMap = new Map<string, number>();
+        // 引用来源按“知识库 + 文档 + 分块”粒度展示，覆盖全部命中的分块
+        const chunkSources: TopSource[] = [];
+        const seenChunks = new Set<string>();
         for (const doc of result.retrieved_documents ?? []) {
-          const src = doc.metadata?.source;
-          if (src && !sourceMap.has(src)) {
-            sourceMap.set(src, doc.metadata?.retrieval_score ?? 0);
-          }
+          const md = doc.metadata ?? {};
+          const src = typeof md.source === "string" ? md.source : "";
+          const docName = typeof md.document === "string" && md.document
+            ? md.document
+            : (src ? (src.split("/").pop() ?? "") : "");
+          const chunkIndex = typeof md.chunk_index === "number" ? md.chunk_index : undefined;
+          const key = `${src}#${chunkIndex ?? ""}`;
+          if (seenChunks.has(key)) continue;
+          seenChunks.add(key);
+          chunkSources.push({
+            source: src,
+            document: docName,
+            kb_id: typeof md.kb_id === "string" ? md.kb_id : undefined,
+            kb_name: typeof md.kb_name === "string" ? md.kb_name : undefined,
+            chunk_index: chunkIndex,
+            chunk_total: typeof md.chunk_total === "number" ? md.chunk_total : undefined,
+            score: typeof md.retrieval_score === "number" ? md.retrieval_score : 0,
+          });
         }
-        const sources = sourceMap.size > 0
-          ? Array.from(sourceMap, ([source, score]) => ({ source, score }))
-          : result.query_summary.top_sources;
+        const sources = chunkSources.length > 0 ? chunkSources : result.query_summary.top_sources;
         assistantMsg = {
           id: generateId(),
           role: "assistant",
@@ -714,6 +727,10 @@ function QASettingsPanel({
 function MessageBubble({ message }: { message: ChatMessage }) {
   const isUser = message.role === "user";
   const hasToolCalls = message.tool_calls && message.tool_calls.length > 0;
+  // 兼容历史记录：答案正文中的 [来源: ...] 标记不展示，来源统一在下方引用区展示
+  const displayContent = isUser
+    ? message.content
+    : message.content.replace(/\s*\[来源[:：][^\]]*\]/g, "");
 
   return (
     <motion.div
@@ -747,7 +764,7 @@ function MessageBubble({ message }: { message: ChatMessage }) {
                 : "glass-strong"
           }`}
         >
-          <p className="whitespace-pre-wrap">{message.content}</p>
+          <p className="whitespace-pre-wrap">{displayContent}</p>
         </div>
 
         {message.sources && message.sources.length > 0 && (
@@ -756,19 +773,35 @@ function MessageBubble({ message }: { message: ChatMessage }) {
               <FileText className="mr-1 inline h-3 w-3" />
               引用来源
             </p>
-            {message.sources.map((source: TopSource, i: number) => (
-              <div
-                key={i}
-                className="flex items-center gap-2 rounded-lg bg-background/50 px-3 py-1.5 text-xs"
-              >
-                <span className="text-primary">
-                  {source.source.split("/").pop()}
-                </span>
-                <span className="text-muted-foreground">
-                  {(source.score * 100).toFixed(0)}% 相关
-                </span>
-              </div>
-            ))}
+            {message.sources.map((source: TopSource, i: number) => {
+              const docName = source.document
+                || (source.source ? source.source.split("/").pop() : "")
+                || "未知文档";
+              return (
+                <div
+                  key={`${source.source ?? docName}-${source.chunk_index ?? i}-${i}`}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-background/50 px-3 py-2 text-xs"
+                >
+                  <span className="text-muted-foreground">
+                    知识库：<span className="text-foreground">{source.kb_name ?? "-"}</span>
+                  </span>
+                  <span className="text-muted-foreground">
+                    文档：<span className="text-primary">{docName}</span>
+                  </span>
+                  {typeof source.chunk_index === "number" && (
+                    <span className="text-muted-foreground">
+                      分块：<span className="text-foreground">
+                        #{source.chunk_index + 1}
+                        {typeof source.chunk_total === "number" ? `（共 ${source.chunk_total} 块）` : ""}
+                      </span>
+                    </span>
+                  )}
+                  <span className="ml-auto text-muted-foreground">
+                    {((source.score ?? 0) * 100).toFixed(0)}% 相关
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

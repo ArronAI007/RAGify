@@ -11,6 +11,7 @@ from ..core.vectorstores import get_vectorstore_manager
 from ..config import get_config
 from ..core.exceptions import InsufficientKnowledgeError
 import os
+import re
 import logging
 
 logger = logging.getLogger("ragify.mcp.components")
@@ -380,10 +381,12 @@ class ResponseGeneratorComponent(PipelineComponent):
         # 创建RAG提示并生成响应
         prompt = self.language_model_manager.create_rag_prompt(query, context_docs)
         response = self.language_model_manager.generate_response(prompt)
-        if not response or not str(response).strip():
+        # 引用来源由系统在下方统一展示，答案正文中不保留 [来源: ...] 标记
+        cleaned = re.sub(r"\s*\[来源[:：][^\]]*\]", "", str(response or "")).strip()
+        if not cleaned:
             raise RuntimeError("模型返回了空回答")
         
-        data["response"] = response
+        data["response"] = cleaned
         data["response_generated"] = True
         
         logger.info("响应生成完成")
