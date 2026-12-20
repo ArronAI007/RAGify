@@ -484,7 +484,7 @@ class TestLanguageModelManager(unittest.TestCase):
     def test_initialize_llm_uses_provider_preset_and_env_key(self, mock_config, mock_chat):
         values = {
             "llm.provider": "deepseek",
-            "llm.model_name": "deepseek-chat",
+            "llm.model_name": "deepseek-flash",
             "llm.temperature": 0.3,
             "llm.max_tokens": 512,
             "llm.api_key_env": "TEST_DEEPSEEK_KEY",
@@ -498,7 +498,7 @@ class TestLanguageModelManager(unittest.TestCase):
         kwargs = mock_chat.call_args.kwargs
         self.assertEqual(kwargs["api_key"], "sk-test-key")
         self.assertEqual(kwargs["base_url"], "https://api.deepseek.com/v1")
-        self.assertEqual(kwargs["model"], "deepseek-chat")
+        self.assertEqual(kwargs["model"], "deepseek-flash")
 
     @patch("ragify.core.language_models.ChatAnthropic")
     @patch("ragify.core.language_models.get_config")

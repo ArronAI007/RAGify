@@ -162,6 +162,10 @@ class TestSettingsRoutes(unittest.TestCase):
         provider_ids = {p["id"] for p in body["providers"]}
         for expected in ("openai", "anthropic", "dashscope", "deepseek", "moonshot", "zhipu", "ollama"):
             self.assertIn(expected, provider_ids)
+        deepseek = next(p for p in body["providers"] if p["id"] == "deepseek")
+        self.assertIn("deepseek-flash", deepseek["llm_models"])
+        self.assertIn("deepseek-v4-pro", deepseek["llm_models"])
+        self.assertNotIn("deepseek-chat", deepseek["llm_models"])
 
     def test_put_settings_encrypts_api_keys_at_rest(self):
         res = self.client.put(
@@ -189,7 +193,7 @@ class TestSettingsRoutes(unittest.TestCase):
         self.client.put(self._p(), json=self._payload(), headers=self._auth(self.owner_token))
         payload = self._payload()
         payload["llm"]["provider"] = "deepseek"
-        payload["llm"]["model_name"] = "deepseek-chat"
+        payload["llm"]["model_name"] = "deepseek-flash"
         payload["llm"]["base_url"] = ""
         payload["llm"]["api_key"] = ""
         res = self.client.put(self._p(), json=payload, headers=self._auth(self.owner_token))
