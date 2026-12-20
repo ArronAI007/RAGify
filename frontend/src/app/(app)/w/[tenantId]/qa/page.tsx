@@ -300,12 +300,19 @@ export default function QAPage() {
       ]);
     } catch (e) {
       if (isAbortError(e)) return;
-      appendIfStillActive({
+      const errorMsg: ChatMessage = {
         id: generateId(),
         role: "assistant",
         content: `查询失败：${e instanceof Error ? e.message : "未知错误"}`,
         timestamp: new Date(),
-      });
+      };
+      appendIfStillActive(errorMsg);
+      // 失败的问答也保留到历史会话，避免用户提问和错误提示丢失
+      void persistConversation(tenantId, kbId, mode, [
+        ...messages,
+        userMsg,
+        errorMsg,
+      ]);
     } finally {
       if (sendControllerRef.current === controller) {
         sendControllerRef.current = null;
