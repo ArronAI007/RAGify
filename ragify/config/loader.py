@@ -1,3 +1,4 @@
+import copy
 import os
 import yaml
 from typing import Dict, Any, Optional
@@ -14,7 +15,8 @@ class ConfigLoader:
     def __init__(self, config_path: str = "./config/config.yaml"):
         load_dotenv()  # 加载 .env 文件
         self.config_path = config_path
-        self.config = self._load_config()
+        self.raw_config = self._load_config()
+        self.config = copy.deepcopy(self.raw_config)
         self._resolve_env_vars()
     
     def _load_config(self) -> Dict[str, Any]:
@@ -72,19 +74,44 @@ class ConfigLoader:
         """
         return self.config
     
+    @staticmethod
+    def _set_path(root: Dict[str, Any], keys: list[str], value: Any) -> None:
+        cur = root
+        for k in keys[:-1]:
+            if k not in cur or not isinstance(cur[k], dict):
+                cur[k] = {}
+            cur = cur[k]
+        cur[keys[-1]] = value
+
     def update(self, key: str, value: Any) -> None:
         """
-        更新配置项
+        更新配置项（同时更新运行时配置与待落盘配置）
         """
         keys = key.split('.')
-        config = self.config
-        
-        for k in keys[:-1]:
-            if k not in config:
-                config[k] = {}
-            config = config[k]
-        
-        config[keys[-1]] = value
+        self._set_path(self.config, keys, value)
+        self._set_path(self.raw_config, keys, value)
+
+    def remove(self, key: str) -> None:
+        """删除配置项（同时删除运行时配置与待落盘配置）"""
+        keys = key.split('.')
+        for root in (self.config, self.raw_config):
+            cur: Any = root
+            for k in keys[:-1]:
+                if not isinstance(cur, dict) or k not in cur:
+                    cur = None
+                    break
+                cur = cur[k]
+            if isinstance(cur, dict):
+                cur.pop(keys[-1], None)
+
+    def save(self) -> None:
+        """将配置写回 YAML（只写原始配置，不写由环境变量解析出的明文值）"""
+        config_dir = os.path.dirname(os.path.abspath(self.config_path))
+        os.makedirs(config_dir, exist_ok=True)
+        tmp_path = f"{self.config_path}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            yaml.safe_dump(self.raw_config, f, allow_unicode=True, sort_keys=False)
+        os.replace(tmp_path, self.config_path)
 
 
 class RAGifySettings(BaseSettings):

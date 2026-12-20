@@ -479,6 +479,45 @@ class TestLanguageModelManager(unittest.TestCase):
                 lmm.generate_response("test")
             self.assertIn("未初始化", str(ctx.exception))
 
+    @patch("ragify.core.language_models.ChatOpenAI")
+    @patch("ragify.core.language_models.get_config")
+    def test_initialize_llm_uses_provider_preset_and_env_key(self, mock_config, mock_chat):
+        values = {
+            "llm.provider": "deepseek",
+            "llm.model_name": "deepseek-chat",
+            "llm.temperature": 0.3,
+            "llm.max_tokens": 512,
+            "llm.api_key_env": "TEST_DEEPSEEK_KEY",
+            "llm.base_url": "https://api.deepseek.com/v1",
+        }
+        mock_config.return_value.get.side_effect = lambda key, default=None: values.get(key, default)
+        with patch.dict(os.environ, {"TEST_DEEPSEEK_KEY": "sk-test-key"}, clear=False):
+            from ragify.core.language_models import LanguageModelManager
+            lmm = LanguageModelManager()
+        self.assertIsNotNone(lmm.llm)
+        kwargs = mock_chat.call_args.kwargs
+        self.assertEqual(kwargs["api_key"], "sk-test-key")
+        self.assertEqual(kwargs["base_url"], "https://api.deepseek.com/v1")
+        self.assertEqual(kwargs["model"], "deepseek-chat")
+
+    @patch("ragify.core.language_models.ChatAnthropic")
+    @patch("ragify.core.language_models.get_config")
+    def test_initialize_llm_anthropic_protocol(self, mock_config, mock_claude):
+        values = {
+            "llm.provider": "anthropic",
+            "llm.model_name": "claude-sonnet-4-5",
+            "llm.temperature": 0.7,
+            "llm.max_tokens": 1024,
+            "llm.api_key_env": "TEST_ANTHROPIC_KEY",
+            "llm.base_url": "https://api.anthropic.com",
+        }
+        mock_config.return_value.get.side_effect = lambda key, default=None: values.get(key, default)
+        with patch.dict(os.environ, {"TEST_ANTHROPIC_KEY": "sk-ant-test"}, clear=False):
+            from ragify.core.language_models import LanguageModelManager
+            lmm = LanguageModelManager()
+        self.assertIsNotNone(lmm.llm)
+        self.assertEqual(mock_claude.call_args.kwargs["api_key"], "sk-ant-test")
+
 
 if __name__ == "__main__":
     unittest.main()

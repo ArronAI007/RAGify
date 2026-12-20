@@ -24,6 +24,8 @@ dependencies = [
   "langchain-anthropic>=0.1.0",
   "faiss-cpu>=1.7.0,<1.11.0",
   "docx2txt>=0.8",
+  # API Key 加密存储（46+ 不再提供 macOS x86_64 wheel）
+  "cryptography>=44,<46",
   "pdftext>=0.6.3",
   "pypdfium2>=4.30.0",
   "python-pptx>=1.0.0",

@@ -1,6 +1,6 @@
 """Pydantic 请求体模型，一一对应 frontend route.ts 发过来的 JSON 形状。"""
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 
 class CreateKBRequest(BaseModel):
@@ -66,3 +66,46 @@ class UpdateMemberRoleRequest(BaseModel):
 class CreateInvitationRequest(BaseModel):
     email: EmailStr
     role: str
+
+
+class LLMSettingsRequest(BaseModel):
+    provider: str
+    model_name: str
+    base_url: str | None = None
+    api_key: str | None = None
+    temperature: float = Field(default=0.7, ge=0, le=2)
+    max_tokens: int = Field(default=1024, ge=1, le=131072)
+
+
+class EmbeddingsSettingsRequest(BaseModel):
+    provider: str
+    model_name: str
+    base_url: str | None = None
+    api_key: str | None = None
+    dimensions: int = Field(default=1024, ge=1, le=8192)
+
+
+class VectorStoreSettingsRequest(BaseModel):
+    type: str
+    persist_directory: str
+    collection_name: str
+    embedding_dimensions: int = Field(ge=1, le=8192)
+
+
+class RetrievalSettingsRequest(BaseModel):
+    k: int = Field(ge=1, le=50)
+    score_threshold: float = Field(ge=0, le=1)
+    chunk_size: int = Field(ge=50, le=20000)
+    chunk_overlap: int = Field(ge=0, le=10000)
+
+
+class MultimodalSettingsRequest(BaseModel):
+    enabled: bool = True
+
+
+class SystemSettingsRequest(BaseModel):
+    llm: LLMSettingsRequest
+    embeddings: EmbeddingsSettingsRequest
+    vectorstore: VectorStoreSettingsRequest
+    retrieval: RetrievalSettingsRequest
+    multimodal: MultimodalSettingsRequest

@@ -24,59 +24,53 @@ class LanguageModelManager:
         self.max_tokens = self.config.get("llm.max_tokens", 1024)
         
         # 初始化LLM
+        self._init_error: Optional[str] = None
         self.llm = self._initialize_llm()
         self.output_parser = StrOutputParser()
     
     def _initialize_llm(self) -> BaseLanguageModel:
         """
-        初始化语言模型
+        初始化语言模型（按供应商预设选择协议，并支持加密存储的 API Key）
         """
         try:
-            if self.llm_provider in ("openai", "dashscope"):
-                # 获取API密钥
-                import os
-                api_key_env = self.config.get("llm.api_key_env")
-                api_key = os.environ.get(api_key_env) if api_key_env else None
+            from ..config.providers import get_provider
+            from .secrets import resolve_api_key
+
+            provider_info = get_provider(self.llm_provider) or {}
+            protocol = provider_info.get("type", "openai")
+            api_key = resolve_api_key(self.config, "llm")
+            base_url = self.config.get("llm.base_url") or provider_info.get("llm_base_url")
+
+            if protocol == "anthropic":
                 if not api_key:
-                    api_key = self.config.get("llm.api_key")
-                if not api_key:
-                    api_key = os.environ.get("DASHSCOPE_API_KEY") or os.environ.get("OPENAI_API_KEY")
-                base_url = self.config.get("llm.base_url")
-                return ChatOpenAI(
+                    raise RuntimeError("缺少 LLM API Key，请在系统设置中配置或设置对应环境变量")
+                kwargs: Dict[str, Any] = {}
+                if base_url:
+                    kwargs["base_url"] = base_url
+                return ChatAnthropic(
                     model=self.llm_model,
                     temperature=self.temperature,
                     max_tokens=self.max_tokens,
                     api_key=api_key,
-                    base_url=base_url,
-                    streaming=True
+                    **kwargs,
                 )
 
-            elif self.llm_provider == "anthropic":
-                # Anthropic Claude
-                try:
-                    api_key = self.config.get("llm.api_key_env") or self.config.get("llm.api_key")
-                    return ChatAnthropic(
-                        model=self.llm_model,
-                        temperature=self.temperature,
-                        max_tokens=self.max_tokens,
-                        api_key=api_key
-                    )
-                except ImportError:
-                    raise ImportError("请安装langchain-anthropic: pip install langchain-anthropic")
-            
-            else:
-                # 默认使用OpenAI
-                logger.warning(f"警告: 不支持的LLM提供者 {self.llm_provider}，使用OpenAI默认值")
+            if protocol == "openai":
+                if provider_info.get("requires_key", True) and not api_key:
+                    raise RuntimeError("缺少 LLM API Key，请在系统设置中配置或设置对应环境变量")
                 return ChatOpenAI(
                     model=self.llm_model,
                     temperature=self.temperature,
                     max_tokens=self.max_tokens,
-                    streaming=True
+                    api_key=api_key or "not-needed",
+                    base_url=base_url,
+                    streaming=True,
                 )
-        
+
+            raise RuntimeError(f"不支持的 LLM 供应商类型: {protocol}")
         except Exception as e:
-            logger.exception(f"初始化语言模型时出错")
-            # 返回None，稍后在调用时处理
+            logger.exception("初始化语言模型时出错")
+            self._init_error = str(e)
             return None
     
     def generate_response(self, prompt: Union[str, List[BaseMessage]], **kwargs) -> str:
@@ -84,7 +78,8 @@ class LanguageModelManager:
         生成文本响应
         """
         if not self.llm:
-            raise RuntimeError("语言模型未初始化，无法生成响应")
+            reason = self._init_error or "未知原因"
+            raise RuntimeError(f"语言模型未初始化: {reason}")
         
         try:
             if isinstance(prompt, str):

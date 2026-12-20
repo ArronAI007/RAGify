@@ -75,39 +75,38 @@ class EmbeddingGenerator:
 
     def _initialize_embeddings(self) -> Embeddings:
         """
-        初始化嵌入模型
+        初始化嵌入模型（支持各家 OpenAI 兼容 /embeddings 接口）
         """
-        if self.embedding_provider in ("openai", "dashscope"):
-            # 初始化OpenAI/DashScope嵌入
-            import os
-            api_key_env = self.config.get("embeddings.api_key_env")
-            api_key = os.environ.get(api_key_env) if api_key_env else None
-            if not api_key:
-                api_key = self.config.get("embeddings.api_key")
-            if not api_key:
-                api_key = os.environ.get("DASHSCOPE_API_KEY") or os.environ.get("OPENAI_API_KEY")
-            base_url = self.config.get("embeddings.base_url")
-            return DashScopeEmbeddings(
-                api_key=api_key,
-                model=self.embedding_model,
-                base_url=base_url,
-                dimensions=self.embedding_dimensions
-            )
-        elif self.embedding_provider == "sentence_transformers":
-            # 可以添加Sentence Transformers支持
+        if self.embedding_provider == "sentence_transformers":
             try:
                 from langchain_community.embeddings import HuggingFaceEmbeddings
                 return HuggingFaceEmbeddings(model_name=self.embedding_model)
             except ImportError:
                 raise ImportError("请安装sentence-transformers: pip install sentence-transformers")
-        else:
-            # 默认使用OpenAI
-            logger.warning(f"警告: 不支持的嵌入提供者 {self.embedding_provider}，使用OpenAI默认值")
-            from langchain_community.embeddings import OpenAIEmbeddings
-            return OpenAIEmbeddings(
-                model=self.embedding_model,
-                model_kwargs={"dimensions": self.embedding_dimensions}
-            )
+
+        from ..config.providers import get_provider
+        from .secrets import resolve_api_key
+
+        provider_info = get_provider(self.embedding_provider) or {}
+        supported = (
+            self.embedding_provider in ("openai", "dashscope")
+            or provider_info.get("embeddings_supported", False)
+        )
+        if not supported:
+            raise RuntimeError(f"不支持的嵌入模型供应商: {self.embedding_provider}")
+
+        api_key = resolve_api_key(self.config, "embeddings")
+        if not api_key and provider_info.get("requires_key", True):
+            raise RuntimeError("缺少 Embedding API Key，请在系统设置中配置或设置对应环境变量")
+        base_url = self.config.get("embeddings.base_url") or provider_info.get("embeddings_base_url")
+        if not base_url:
+            raise RuntimeError("缺少 Embedding Base URL")
+        return DashScopeEmbeddings(
+            api_key=api_key or "",
+            model=self.embedding_model,
+            base_url=base_url,
+            dimensions=self.embedding_dimensions,
+        )
 
     def generate_embeddings(self, texts: List[str]) -> List[List[float]]:
         """
