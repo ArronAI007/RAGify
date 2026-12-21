@@ -1,38 +1,29 @@
-# RAGify - 多模态RAG系统配置
-
-# 基本配置
 base:
-  project_name: "RAGify"
-  version: "0.1.0"
-  log_level: "INFO"
-  data_dir: "./data"
-  output_dir: "./output"
-
-# 语言模型配置
+  project_name: RAGify
+  version: 0.1.0
+  log_level: INFO
+  data_dir: ./data
+  output_dir: ./output
 llm:
-  provider: "dashscope"
-  model_name: "deepseek-v3.2"
-  base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  provider: deepseek
+  model_name: deepseek-flash
+  base_url: https://api.deepseek.com/v1
   temperature: 0.7
   max_tokens: 1024
-  api_key_env: "DASHSCOPE_API_KEY"
-
-# 嵌入模型配置
+  api_key_env: DEEPSEEK_API_KEY
+  api_key_encrypted: enc:v1:gAAAAABrJyYT4_zO1Mg8wMcF5MqAvsBAAY2jrxEIWdyvqZiYNNpplFFwSjqcbpFKMsKzlVrmRgcb_UoPCei-L4wqjKKQ35hSfHyLIUJrdFQgCcMHx3sfZH4h-0glZbabjMhp8BTPPM_I
 embeddings:
-  provider: "dashscope"
-  model_name: "text-embedding-v4"
-  base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  provider: dashscope
+  model_name: text-embedding-v4
+  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
   dimensions: 1024
-  api_key_env: "DASHSCOPE_API_KEY"
-
-# 向量数据库配置
+  api_key_env: DASHSCOPE_API_KEY
+  api_key_encrypted: enc:v1:gAAAAABrJyVpifoa-FjcvYBr5gs6m7W8I6VkAt3q2cMh51r8TiQDOcgIMtuZoq2Gh0YPC_ZSZ06_CRopDXvrZHaNVq7w_3wQlQIfG4IkTQmyMgtuqvhjho_pHnIXZr7es2K-1Plw9J4zSUpMuTNSn0If8sQO0bLIaHY8CG81JhA1Y0_lHEZ_nq3SS5k6Vp3Doky_PiuX07ONHmCu-GX-q5tpYlcFjfs7KjS3TUMJjJyORma-cV4QTgM=
 vectorstore:
-  type: "faiss"
-  persist_directory: "./vectorstore"
-  collection_name: "ragify_documents"
+  type: faiss
+  persist_directory: ./vectorstore
+  collection_name: ragify_documents
   embedding_dimensions: 1024
-
-# 多模态配置
 multimodal:
   enabled: true
   image_processor:
@@ -42,64 +33,51 @@ multimodal:
     enabled: false
   video_processor:
     enabled: false
-
-# MCP配置
 mcp:
   enabled: true
   pipeline_steps:
-    - name: "document_loader"
-      enabled: true
-    - name: "document_processor"
-      enabled: true
-    - name: "embedding_generator"
-      enabled: true
-    - name: "vector_store"
-      enabled: true
-    - name: "retriever"
-      enabled: true
-    - name: "response_generator"
-      enabled: true
-
-# Agent配置
+  - name: document_loader
+    enabled: true
+  - name: document_processor
+    enabled: true
+  - name: embedding_generator
+    enabled: true
+  - name: vector_store
+    enabled: true
+  - name: retriever
+    enabled: true
+  - name: response_generator
+    enabled: true
 agent:
   enabled: true
-  type: "conversational"
+  type: conversational
   max_history: 10
   tools:
-    - name: "web_search"
-      enabled: false
-    - name: "calculator"
-      enabled: false
-    - name: "document_retriever"
-      enabled: true
-
-# Agentic RAG配置
+  - name: web_search
+    enabled: false
+  - name: calculator
+    enabled: false
+  - name: document_retriever
+    enabled: true
 agentic:
   enabled: true
   max_iterations: 8
-  # 可选: retrieve_docs, calculator, index_directory, list_files
   tools:
-    - retrieve_docs
-    - calculator
+  - retrieve_docs
+  - calculator
   skills:
-    - summarization
-    - data_extraction
-  # 开启后，在给出最终回答前额外做一次"回答是否有据可查"的自我校验
-  # 会让每次问答多消耗一次 LLM 调用（延迟/成本上升），默认关闭
+  - summarization
+  - data_extraction
   reflection: false
-
-# 检索配置
 retrieval:
   k: 3
   score_threshold: 0.3
   chunk_size: 1000
   chunk_overlap: 100
-
-# 链配置
 chains:
   retrieval_qa:
     enabled: true
-    chain_type: "stuff"
+    chain_type: stuff
   conversational_retrieval:
     enabled: true
   multi_query:
