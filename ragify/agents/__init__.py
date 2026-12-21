@@ -4,7 +4,7 @@ Agent 模块
 """
 
 # 基础组件
-from .base import (
+from ragify.agents.base import (
     RAGifyAgent,
     RAGifyTool,
     AgentRegistry,
@@ -14,14 +14,14 @@ from .base import (
 )
 
 # 具体Agent实现
-from .rag_agent import (
+from ragify.agents.rag_agent import (
     RAGAgent,
     MultiModalRAGAgent,
     PipelineAgent
 )
 
 # 工具
-from .tools import (
+from ragify.agents.tools import (
     FileManagementTool,
     IndexingTool,
     WebSearchTool,

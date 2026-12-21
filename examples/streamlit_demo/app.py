@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 # 导入RAGify核心模块
-from ragify.mcp import IndexingPipeline, QueryPipeline, MultiModalIndexingPipeline, MultiModalQueryPipeline
+from ragify.pipelines import IndexingPipeline, QueryPipeline, MultiModalIndexingPipeline, MultiModalQueryPipeline
 from ragify.agents import RAGAgent, get_default_tools
 
 # ==================== 页面配置 ====================

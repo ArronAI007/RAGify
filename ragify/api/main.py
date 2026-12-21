@@ -8,9 +8,9 @@ load_dotenv()
 
 from fastapi import FastAPI
 
-from .routers import auth, conversations, documents, health, invitations, kb, query, settings, tenants
-from ..core.kb_manager import KBManager
-from ..core.tenant_manager import TenantManager
+from ragify.api.routers import auth, conversations, documents, health, invitations, kb, query, settings, tenants
+from ragify.core.managers.kb_manager import KBManager
+from ragify.core.managers.tenant_manager import TenantManager
 
 app = FastAPI(title="RAGify API")
 

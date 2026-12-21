@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import get_current_user, get_user_manager
-from ..schemas import LoginRequest, RegisterRequest
-from ...core.security import create_access_token
-from ...core.user_manager import User, UserManager
+from ragify.api.dependencies import get_current_user, get_user_manager
+from ragify.api.schemas import LoginRequest, RegisterRequest
+from ragify.core.security.security import create_access_token
+from ragify.core.managers.user_manager import User, UserManager
 
 router = APIRouter()
 

@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from ...config import get_config
+from ragify.config import get_config
 
 router = APIRouter()
 

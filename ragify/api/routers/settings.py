@@ -4,12 +4,12 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import require_membership, require_role
-from ..schemas import SystemSettingsRequest
-from ...config import get_config
-from ...config.providers import get_provider, list_providers
-from ...core.secrets import encrypt_api_key, mask_api_key, resolve_api_key
-from ...core.tenant_manager import Membership
+from ragify.api.dependencies import require_membership, require_role
+from ragify.api.schemas import SystemSettingsRequest
+from ragify.config import get_config
+from ragify.config.providers import get_provider, list_providers
+from ragify.core.security.secrets import encrypt_api_key, mask_api_key, resolve_api_key
+from ragify.core.managers.tenant_manager import Membership
 
 logger = logging.getLogger("ragify.api.routers.settings")
 

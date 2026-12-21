@@ -3,7 +3,7 @@ import os
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import (
+from ragify.api.dependencies import (
     PROJECT_ROOT,
     get_kb_lock,
     get_kb_manager,
@@ -13,13 +13,13 @@ from ..dependencies import (
     require_membership,
     require_role,
 )
-from ..index_jobs import get_job, get_latest_job, start_index_job
-from ..schemas import ClearIndexRequest, DeleteDocRequest, IndexRequest, UpdateChunkRequest
-from ...core.kb_manager import KBManager
-from ...core.tenant_manager import Membership
-from ...core.vectorstores import get_vectorstore_manager
-from ...config import get_config
-from ...mcp import IndexingPipeline
+from ragify.api.index_jobs import get_job, get_latest_job, start_index_job
+from ragify.api.schemas import ClearIndexRequest, DeleteDocRequest, IndexRequest, UpdateChunkRequest
+from ragify.core.managers.kb_manager import KBManager
+from ragify.core.managers.tenant_manager import Membership
+from ragify.core.vectorstore.vectorstores import get_vectorstore_manager
+from ragify.config import get_config
+from ragify.pipelines import IndexingPipeline
 
 router = APIRouter()
 logger = logging.getLogger("ragify.api.routers.documents")

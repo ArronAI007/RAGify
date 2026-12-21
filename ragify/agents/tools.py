@@ -6,8 +6,8 @@ import logging
 import requests
 from datetime import datetime
 
-from ..config import get_config
-from ..mcp import IndexingPipeline
+from ragify.config import get_config
+from ragify.pipelines import IndexingPipeline
 
 
 class FileManagementTool:
@@ -21,7 +21,7 @@ class FileManagementTool:
     def _get_sandbox_root() -> str:
         """获取允许的文件操作沙箱根目录。"""
         try:
-            from ..config import get_config
+            from ragify.config import get_config
             config = get_config()
             data_dir = config.get("base.data_dir", "./data")
             output_dir = config.get("base.output_dir", "./output")

@@ -1,4 +1,4 @@
-from .loader import (
+from ragify.config.loader import (
     ConfigLoader,
     RAGifySettings,
     initialize_config,

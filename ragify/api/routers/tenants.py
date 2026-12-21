@@ -3,7 +3,7 @@ import os
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import (
+from ragify.api.dependencies import (
     get_current_user,
     get_invitation_manager,
     get_tenant_manager,
@@ -11,11 +11,11 @@ from ..dependencies import (
     require_membership,
     require_role,
 )
-from ..schemas import CreateInvitationRequest, CreateTenantRequest, UpdateMemberRoleRequest
-from ...core.invitation_manager import InvitationManager
-from ...core.mailer import send_invitation_email
-from ...core.tenant_manager import Membership, Tenant, VALID_ROLES, TenantManager
-from ...core.user_manager import User, UserManager
+from ragify.api.schemas import CreateInvitationRequest, CreateTenantRequest, UpdateMemberRoleRequest
+from ragify.core.managers.invitation_manager import InvitationManager
+from ragify.core.security.mailer import send_invitation_email
+from ragify.core.managers.tenant_manager import Membership, Tenant, VALID_ROLES, TenantManager
+from ragify.core.managers.user_manager import User, UserManager
 
 logger = logging.getLogger("ragify.api.routers.tenants")
 

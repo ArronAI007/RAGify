@@ -12,11 +12,11 @@ from typing import Any
 
 import jwt as pyjwt
 
-from ..agentic.skills import SkillRegistry
-from ..core.kb_manager import KBManager
-from ..core.security import decode_access_token
-from ..core.tenant_manager import TenantManager
-from ..core.user_manager import UserManager
+from ragify.agents.agentic.skills import SkillRegistry
+from ragify.core.managers.kb_manager import KBManager
+from ragify.core.security.security import decode_access_token
+from ragify.core.managers.tenant_manager import TenantManager
+from ragify.core.managers.user_manager import UserManager
 
 logger = logging.getLogger("ragify.mcp_server")
 
@@ -143,10 +143,10 @@ def _call_tool(name: str, arguments: dict, tenant_id: str) -> Any:
         query = arguments.get("query", "")
         kb_id = arguments.get("kb_id")
         try:
-            from ..api.dependencies import resolve_kb_path
+            from ragify.api.dependencies import resolve_kb_path
             manager = KBManager()
             persist_directory = resolve_kb_path(manager, kb_id, tenant_id)
-            from ..agentic.agent import AgenticRAG
+            from ragify.agents.agentic.agent import AgenticRAG
             agent = AgenticRAG(kb_id=kb_id, persist_directory=persist_directory)
             result = agent.run(query)
             return result.get("response", "")

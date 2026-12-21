@@ -15,12 +15,12 @@ import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from ..core.conversation_manager import ConversationManager
-from ..core.invitation_manager import InvitationManager
-from ..core.kb_manager import KBManager
-from ..core.security import decode_access_token
-from ..core.tenant_manager import Membership, TenantManager
-from ..core.user_manager import User, UserManager
+from ragify.core.managers.conversation_manager import ConversationManager
+from ragify.core.managers.invitation_manager import InvitationManager
+from ragify.core.managers.kb_manager import KBManager
+from ragify.core.security.security import decode_access_token
+from ragify.core.managers.tenant_manager import Membership, TenantManager
+from ragify.core.managers.user_manager import User, UserManager
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 

@@ -5,8 +5,8 @@ RAGify - 多模态RAG框架
 __version__ = "0.1.0"
 
 # 导出核心模块
-from .config import get_config, ConfigLoader, RAGifySettings
-from .core import (
+from ragify.config import get_config, ConfigLoader, RAGifySettings
+from ragify.core import (
     MultiModalDocumentLoader, ImageDocumentProcessor,
     DocumentProcessor, MultiModalDocumentProcessor,
     EmbeddingGenerator, MultiModalEmbeddingGenerator,
@@ -14,7 +14,7 @@ from .core import (
     LanguageModelManager, MultiModalLanguageModelManager,
     RAGChainManager, MultiModalRAGChainManager
 )
-from .mcp import (
+from ragify.pipelines import (
     PipelineComponent, Pipeline,
     DocumentLoaderComponent, DocumentProcessorComponent,
     EmbeddingGeneratorComponent, VectorStoreComponent,
@@ -23,13 +23,13 @@ from .mcp import (
     MultiModalIndexingPipeline, MultiModalQueryPipeline,
     MultiStagePipeline, create_pipeline
 )
-from .agents import (
+from ragify.agents import (
     RAGifyAgent, RAGifyTool, AgentRegistry,
     RAGAgent, MultiModalRAGAgent, PipelineAgent,
     get_default_tools, create_custom_tool,
     agent_registry
 )
-from .cli import ragify
+from ragify.cli import ragify
 
 __all__ = [
     # 配置相关

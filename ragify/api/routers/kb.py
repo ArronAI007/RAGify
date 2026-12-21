@@ -2,11 +2,11 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import get_kb_manager, kb_write_lock, require_membership, require_role
-from ..schemas import CreateKBRequest
-from ...core.kb_manager import KBManager
-from ...core.tenant_manager import Membership
-from ...core.vectorstores import drop_vectorstore_manager, get_vectorstore_manager
+from ragify.api.dependencies import get_kb_manager, kb_write_lock, require_membership, require_role
+from ragify.api.schemas import CreateKBRequest
+from ragify.core.managers.kb_manager import KBManager
+from ragify.core.managers.tenant_manager import Membership
+from ragify.core.vectorstore.vectorstores import drop_vectorstore_manager, get_vectorstore_manager
 
 logger = logging.getLogger("ragify.api.routers.kb")
 

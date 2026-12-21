@@ -3,12 +3,12 @@ import os
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import get_conversation_manager, get_kb_manager, require_membership
-from ..schemas import CreateConversationRequest, UpdateConversationRequest
-from ...core.conversation_manager import ConversationManager
-from ...core.kb_manager import KBManager
-from ...core.vectorstores import get_vectorstore_manager
-from ...core.tenant_manager import Membership
+from ragify.api.dependencies import get_conversation_manager, get_kb_manager, require_membership
+from ragify.api.schemas import CreateConversationRequest, UpdateConversationRequest
+from ragify.core.managers.conversation_manager import ConversationManager
+from ragify.core.managers.kb_manager import KBManager
+from ragify.core.vectorstore.vectorstores import get_vectorstore_manager
+from ragify.core.managers.tenant_manager import Membership
 
 logger = logging.getLogger("ragify.api.routers.conversations")
 

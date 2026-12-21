@@ -1,9 +1,9 @@
-from .document_loaders import MultiModalDocumentLoader, ImageDocumentProcessor
-from .document_processors import DocumentProcessor, MultiModalDocumentProcessor
-from .embeddings import EmbeddingGenerator, MultiModalEmbeddingGenerator
-from .vectorstores import VectorStoreManager
-from .language_models import LanguageModelManager, MultiModalLanguageModelManager
-from .chains import RAGChainManager, MultiModalRAGChainManager
+from ragify.core.documents.document_loaders import MultiModalDocumentLoader, ImageDocumentProcessor
+from ragify.core.documents.document_processors import DocumentProcessor, MultiModalDocumentProcessor
+from ragify.core.llm.embeddings import EmbeddingGenerator, MultiModalEmbeddingGenerator
+from ragify.core.vectorstore.vectorstores import VectorStoreManager
+from ragify.core.llm.language_models import LanguageModelManager, MultiModalLanguageModelManager
+from ragify.core.llm.chains import RAGChainManager, MultiModalRAGChainManager
 
 __all__ = [
     # 文档加载器

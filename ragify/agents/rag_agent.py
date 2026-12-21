@@ -5,10 +5,10 @@ from langchain_core.prompts import MessagesPlaceholder
 import json
 import logging
 
-from .base import RAGifyAgent, register_agent, AgentExecutionObserver
-from ..core import VectorStoreManager, LanguageModelManager
-from ..mcp import QueryPipeline
-from ..config import get_config
+from ragify.agents.base import RAGifyAgent, register_agent, AgentExecutionObserver
+from ragify.core import VectorStoreManager, LanguageModelManager
+from ragify.pipelines import QueryPipeline
+from ragify.config import get_config
 
 
 @register_agent("RAGAgent")
@@ -207,7 +207,7 @@ class MultiModalRAGAgent(RAGAgent):
         super()._initialize()
 
         # 使用多模态查询流水线
-        from ..mcp import MultiModalQueryPipeline
+        from ragify.pipelines import MultiModalQueryPipeline
         self.query_pipeline = MultiModalQueryPipeline()
 
         # 添加多模态特定工具

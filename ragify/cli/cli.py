@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from ragify.config import get_config
 from ragify.config.loader import initialize_config
-from ragify.mcp import IndexingPipeline, QueryPipeline
+from ragify.pipelines import IndexingPipeline, QueryPipeline
 from ragify.core import VectorStoreManager
 
 

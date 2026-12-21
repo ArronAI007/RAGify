@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import get_current_user, get_invitation_manager, get_tenant_manager
-from ...core.invitation_manager import InvitationManager
-from ...core.tenant_manager import TenantManager
-from ...core.user_manager import User
+from ragify.api.dependencies import get_current_user, get_invitation_manager, get_tenant_manager
+from ragify.core.managers.invitation_manager import InvitationManager
+from ragify.core.managers.tenant_manager import TenantManager
+from ragify.core.managers.user_manager import User
 
 router = APIRouter()
 

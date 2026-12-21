@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from ragify.agents import RAGAgent, PipelineAgent, get_default_tools, agent_registry
 from ragify.config import get_config
-from ragify.mcp import IndexingPipeline
+from ragify.pipelines import IndexingPipeline
 
 
 def main():

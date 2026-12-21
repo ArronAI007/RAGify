@@ -3,13 +3,13 @@ import os
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ..dependencies import get_kb_manager, resolve_kb_id, resolve_kb_path, require_membership
-from ..schemas import AgenticQueryRequest, QueryRequest
-from ...agentic import AgenticRAG
-from ...core.exceptions import InsufficientKnowledgeError
-from ...core.kb_manager import KBManager
-from ...core.tenant_manager import Membership
-from ...mcp import QueryPipeline
+from ragify.api.dependencies import get_kb_manager, resolve_kb_id, resolve_kb_path, require_membership
+from ragify.api.schemas import AgenticQueryRequest, QueryRequest
+from ragify.agents.agentic import AgenticRAG
+from ragify.core.exceptions import InsufficientKnowledgeError
+from ragify.core.managers.kb_manager import KBManager
+from ragify.core.managers.tenant_manager import Membership
+from ragify.pipelines import QueryPipeline
 
 router = APIRouter()
 logger = logging.getLogger("ragify.api.routers.query")
