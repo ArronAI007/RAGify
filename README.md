@@ -15,19 +15,31 @@
 
 ```
 ragify/                 Python 包
-  api/                  FastAPI 应用、路由、依赖、索引任务状态
-  core/                 配置、向量库、embedding、LLM、文档解析、安全、各 Manager
-  mcp/                  流水线与组件（Indexing/Query Pipeline）
-  agentic/              Agentic RAG（function calling + 工具）
+  api/                  FastAPI 应用、路由（routers/）、schemas、依赖、索引任务状态
   agents/               传统 Agent 与工具集
+    agentic/            Agentic RAG（LangGraph 编排 + 技能）
+  pipelines/            流水线与组件（Indexing/Query Pipeline，原 mcp/）
+  core/                 基础能力
+    documents/          文档加载/处理、MinerU 客户端
+    llm/                LLM、embedding、chains
+    vectorstore/        向量库管理
+    managers/           KB/租户/用户/会话/邀请 Manager
+    security/           密码/JWT、密钥加密、邮件
+    exceptions.py       业务异常
+  config/               配置加载与 provider 预设
   db/                   SQLAlchemy 模型与会话
   cli/                  `ragify` 命令行
   mcp_server/           MCP stdio server
 frontend/               Next.js 前端
+  src/app/              页面路由与 BFF API 代理
+  src/components/       UI 基础组件（ui/）与按领域分组的业务组件（layout/qa/knowledge-base/dashboard）
+  src/lib/api/          按领域拆分的后端调用封装（kb/documents/query/conversations/settings/stats）
+  src/lib/auth/         认证与后端代理工具（auth-cookie/auth-token/backend）
+  src/types/            按领域拆分的类型定义（kb/qa/settings）
 alembic/                数据库迁移脚本
 config/config.yaml      运行配置
 examples/               使用示例
-tests/                  后端测试（unittest 风格）
+tests/                  后端测试（api/、agents/、core/）
 start.sh                一键启动脚本
 ```
 
@@ -66,6 +78,8 @@ cp .env.example .env
 - `RAGIFY_FRONTEND_URL`：前端地址，用于拼接邀请链接，默认 `http://localhost:3000`
 - `SMTP_*`：邀请/通知邮件发送配置（可选）
 - `RAGIFY_MCP_TOKEN`：MCP server 启动时使用的登录 token（通过 `/api/auth/login` 获取）
+- `MINERU_API_URL`：自建 MinerU 解析服务地址（如 `http://localhost:8080`）。配置后 PDF 默认走 MinerU 解析，失败回退 `pdftext`；不配置则只用 `pdftext`
+- `MINERU_API_KEY`：MinerU 服务启用 `--api-key` 时的访问密钥（可选）
 
 ### 4. 启动
 
@@ -140,6 +154,14 @@ agentic:
   tools: [retrieve_docs, calculator]      # 可选: retrieve_docs, calculator, index_directory, list_files
   skills: [summarization, data_extraction]
   reflection: false
+
+pdf:
+  parser: "mineru"                 # pdftext / mineru；不配置时按 MINERU_API_URL 是否设置自动选择
+  mineru:
+    api_url: "$MINERU_API_URL"     # 或直接填服务地址
+    api_key_env: "MINERU_API_KEY"
+    timeout: 300                   # 单次请求/任务等待超时（秒）
+    poll_interval: 1.0             # 任务轮询间隔（秒）
 ```
 
 说明：
@@ -147,7 +169,8 @@ agentic:
 - 通过 API 创建的知识库，向量索引按 `vectorstore/{tenant_id}/{kb_id}/` 拆分存放；每个请求显式传入知识库目录，不再依赖全局配置。
 - `retrieval.score_threshold` 以相似度（越大越相关，范围 `[0, 1]`）为准，FAISS 的平方 L2 距离会先换算成相似度再过滤。
 - 除 FAISS 外也支持 ChromaDB（需安装 `[vectorstores]` 额外依赖）。
-- PDF 解析使用 `pdftext`（底层 `pypdfium2`），已包含在主依赖中；扫描版 PDF 不做 OCR。
+- PDF 解析默认使用 `pdftext`（底层 `pypdfium2`）；配置 `MINERU_API_URL`（或 `pdf.parser: mineru`）后改用**自建 MinerU 服务**（`mineru-api` v1 Tasks API：上传 → 轮询 → 下载结果 ZIP → 提取 markdown），适合图文混排/扫描件 PDF，失败自动回退 `pdftext`。MinerU 解析结果元数据中带 `parser: "mineru"`。
+- 切换解析器后，**已建索引的 PDF 需重新上传/索引**才能生效。
 - 图片（png/jpg/jpeg/gif/bmp/webp/tiff/tif）支持上传并做 OCR：macOS 自动使用系统 Vision 框架（需安装 Xcode Command Line Tools，提供 `swiftc`）；其他平台可安装 `tesseract` 与 `tesseract-ocr-chi-sim` 中文包，再安装 `uv pip install -e ".[ocr]"` 启用 pytesseract。
 - Web「系统设置」支持配置国内外主流模型供应商（OpenAI、Anthropic、Gemini、DeepSeek、通义千问、Kimi、GLM、豆包、文心、混元、MiniMax、Grok、硅基流动、OpenRouter、Ollama 等），保存后写入 `config/config.yaml`；通过页面保存的 API Key 使用 Fernet 加密存储为 `api_key_encrypted`，接口只返回掩码。
 - API Key 加密主密钥优先使用环境变量 `RAGIFY_CONFIG_SECRET`，未设置时自动生成 `vectorstore/.config_secret`（权限 600，已被 git 忽略）；多实例部署需配置相同的 `RAGIFY_CONFIG_SECRET`。
