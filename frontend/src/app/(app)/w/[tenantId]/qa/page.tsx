@@ -1,38 +1,23 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   Send,
   Loader2,
-  FileText,
   Sparkles,
-  RotateCcw,
-  Wrench,
-  ChevronDown,
-  ChevronUp,
   Brain,
   SlidersHorizontal,
-  Search,
-  Calculator,
-  FolderPlus,
-  Folder,
 } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Slider } from "@/components/ui/slider";
-import { Separator } from "@/components/ui/separator";
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   queryRAG,
   agenticQuery,
@@ -41,24 +26,20 @@ import {
   getConversation,
   createConversation,
   saveConversation,
+  getSystemSettings,
 } from "@/lib/api";
+import { buildModelInfo, type QAModelInfo } from "@/lib/qa-layout";
 import { toast } from "sonner";
 import type {
   ChatMessage,
   ConversationMessage,
-  TopSource,
-  ToolCall,
   KnowledgeBase,
+  QAMode,
+  TopSource,
 } from "@/types";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-
-type QAMode = "standard" | "agentic";
+import { QASettingsPanel } from "@/components/qa/qa-settings-panel";
+import { MessageBubble } from "@/components/qa/message-bubble";
+import { SourceDrawer } from "@/components/qa/source-drawer";
 
 function generateId() {
   return Math.random().toString(36).slice(2);
@@ -93,6 +74,8 @@ export default function QAPage() {
   const [mode, setMode] = useState<QAMode>("standard");
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [sourceDrawer, setSourceDrawer] = useState<{ sources: TopSource[]; index: number } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [modelInfo, setModelInfo] = useState<QAModelInfo>(() => buildModelInfo(null));
   const scrollRef = useRef<HTMLDivElement>(null);
   const sendControllerRef = useRef<AbortController | null>(null);
   const convReqRef = useRef<AbortController | null>(null);
@@ -150,6 +133,33 @@ export default function QAPage() {
       });
     return () => controller.abort();
   }, [tenantId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getSystemSettings(tenantId, controller.signal)
+      .then((settings) => {
+        if (!controller.signal.aborted) setModelInfo(buildModelInfo(settings));
+      })
+      .catch((e) => {
+        if (isAbortError(e) || controller.signal.aborted) return;
+        setModelInfo(buildModelInfo(null));
+      });
+    return () => controller.abort();
+  }, [tenantId]);
+
+  const openSettings = () => {
+    setSettingsOpen(true);
+    getSystemSettings(tenantId)
+      .then((settings) => setModelInfo(buildModelInfo(settings)))
+      .catch((e) => {
+        if (isAbortError(e)) return;
+        setModelInfo(buildModelInfo(null));
+      });
+  };
+
+  const handleShowSources = useCallback((sources: TopSource[], index: number) => {
+    setSourceDrawer({ sources, index });
+  }, []);
 
   const resetToNewConversation = useCallback(() => {
     sendControllerRef.current?.abort();
@@ -357,24 +367,12 @@ export default function QAPage() {
     }
   };
 
-  const handleNewConversation = () => {
-    resetToNewConversation();
-    router.push(`/w/${tenantId}/qa?new=1`);
-  };
-
-  const [settingsOpen, setSettingsOpen] = useState(false);
-
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-      className="flex h-[calc(100vh-6rem)] flex-col lg:h-[calc(100vh-8rem)]"
-    >
-      <div className="mb-6 flex items-center justify-between gap-3">
-        <div>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">智能问答</h1>
+            <h1 className="text-lg font-semibold tracking-tight sm:text-xl">智能问答</h1>
             {mode === "agentic" && (
               <Badge className="border-chart-2/30 bg-chart-2/10 text-chart-2" variant="outline">
                 <Brain className="mr-1 h-3 w-3" />
@@ -382,128 +380,106 @@ export default function QAPage() {
               </Badge>
             )}
           </div>
-          <p className="mt-2 text-sm text-muted-foreground sm:text-base">
+          <p className="mt-1 hidden text-xs text-muted-foreground sm:block">
             基于知识库的 RAG 对话，每个回答附带引用来源
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
-            <Button
-              variant="outline"
-              size="sm"
-              className="lg:hidden"
-              onClick={() => setSettingsOpen(true)}
-              aria-label="问答设置"
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-            </Button>
-            <SheetContent side="right" className="w-72 overflow-y-auto sm:max-w-xs">
-              <SheetHeader>
-                <SheetTitle>问答设置</SheetTitle>
-              </SheetHeader>
-              <div className="px-4 pb-4">
-                <QASettingsPanel
-                  mode={mode}
-                  setMode={setMode}
-                  kbId={kbId}
-                  setKbId={setKbId}
-                  kbs={kbs}
-                  k={k}
-                  setK={setK}
-                />
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={openSettings}
+          aria-label="设置"
+          title="问答设置"
+          className="shrink-0"
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+        </Button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto" ref={scrollRef}>
+          {messages.length === 0 ? (
+            <div className="flex min-h-full flex-col items-center justify-center px-4 py-16 text-center">
+              <div
+                className={`mb-6 rounded-2xl p-6 ${
+                  mode === "agentic" ? "bg-chart-2/5" : "glow-amber bg-primary/5"
+                }`}
+              >
+                {mode === "agentic" ? (
+                  <Brain className="mx-auto h-10 w-10 text-chart-2" />
+                ) : (
+                  <Sparkles className="mx-auto h-10 w-10 text-primary" />
+                )}
               </div>
-            </SheetContent>
-          </Sheet>
-          <Button variant="outline" size="sm" onClick={handleNewConversation}>
-            <RotateCcw className="mr-2 h-4 w-4" />
-            新会话
+              <h3 className="text-lg font-semibold">
+                {mode === "agentic" ? "开始 Agentic RAG 对话" : "开始 RAG 对话"}
+              </h3>
+              <p className="mt-2 max-w-md text-sm text-muted-foreground">
+                {mode === "agentic"
+                  ? "Agentic RAG 会自主使用工具逐步查找信息。在下方输入问题，系统将进行多步推理并给出精准回答。"
+                  : "在下方输入你的问题，系统将从知识库中检索相关文档，并基于检索结果生成精准回答"}
+              </p>
+            </div>
+          ) : (
+            <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
+              {messages.map((msg) => (
+                <MessageBubble
+                  key={msg.id}
+                  message={msg}
+                  onShowSources={handleShowSources}
+                />
+              ))}
+              {loading && (
+                <div className="flex items-center gap-3 px-1">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10">
+                    <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  </div>
+                  <span className="text-sm text-muted-foreground">
+                    {mode === "agentic" ? "智能体正在思考..." : "正在检索知识库..."}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+      </div>
+
+      <div className="shrink-0 px-4 pb-4 pt-2 sm:pb-6">
+        <div className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-2xl border border-border bg-background/80 p-2 shadow-sm">
+          <Input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              !kbId
+                ? "请先选择知识库"
+                : mode === "agentic"
+                  ? "输入你的问题，智能体将逐步分析..."
+                  : "输入你的问题，例如：什么是 RAG 系统？"
+            }
+            disabled={loading || !kbId}
+            className="flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0"
+          />
+          <Button
+            size="icon"
+            className="h-9 w-9 shrink-0 rounded-xl"
+            onClick={handleSend}
+            disabled={loading || !input.trim() || !kbId}
+            aria-label="发送"
+          >
+            {loading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Send className="h-4 w-4" />
+            )}
           </Button>
         </div>
       </div>
 
-      <div className="flex flex-1 gap-6">
-        <Card className="glass flex flex-1 flex-col overflow-hidden">
-          <ScrollArea className="flex-1 px-4" ref={scrollRef}>
-            <AnimatePresence initial={false}>
-              {messages.length === 0 ? (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  className="flex h-full flex-col items-center justify-center py-24 text-center"
-                >
-                  <div
-                    className={`mb-6 rounded-2xl p-6 ${
-                      mode === "agentic" ? "bg-chart-2/5" : "glow-amber bg-primary/5"
-                    }`}
-                  >
-                    {mode === "agentic" ? (
-                      <Brain className="mx-auto h-10 w-10 text-chart-2" />
-                    ) : (
-                      <Sparkles className="mx-auto h-10 w-10 text-primary" />
-                    )}
-                  </div>
-                  <h3 className="text-lg font-semibold">
-                    {mode === "agentic" ? "开始 Agentic RAG 对话" : "开始 RAG 对话"}
-                  </h3>
-                  <p className="mt-2 max-w-md text-sm text-muted-foreground">
-                    {mode === "agentic"
-                      ? "Agentic RAG 会自主使用工具逐步查找信息。在下方输入问题，系统将进行多步推理并给出精准回答。"
-                      : "在下方输入你的问题，系统将从知识库中检索相关文档，并基于检索结果生成精准回答"}
-                  </p>
-                </motion.div>
-              ) : (
-                <div className="space-y-6 py-4">
-                  {messages.map((msg) => (
-                    <MessageBubble
-                      key={msg.id}
-                      message={msg}
-                      onShowSources={(sources, index) => setSourceDrawer({ sources, index })}
-                    />
-                  ))}
-                  {loading && (
-                    <div className="flex items-center gap-3 px-1">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10">
-                        <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                      </div>
-                      <span className="text-sm text-muted-foreground">
-                        {mode === "agentic" ? "智能体正在思考..." : "正在检索知识库..."}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-            </AnimatePresence>
-          </ScrollArea>
-
-          <div className="border-t border-border p-4">
-            <div className="flex gap-3">
-              <Input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder={
-                  !kbId
-                    ? "请先选择知识库"
-                    : mode === "agentic"
-                      ? "输入你的问题，智能体将逐步分析..."
-                      : "输入你的问题，例如：什么是 RAG 系统？"
-                }
-                disabled={loading || !kbId}
-                className="flex-1"
-              />
-              <Button onClick={handleSend} disabled={loading || !input.trim() || !kbId}>
-                {loading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Send className="h-4 w-4" />
-                )}
-              </Button>
-            </div>
-          </div>
-        </Card>
-
-        <Card className="glass hidden w-64 shrink-0 lg:block">
-          <CardContent className="py-4">
+      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>问答设置</DialogTitle>
+          </DialogHeader>
+          <div className="px-1 pb-1">
             <QASettingsPanel
               mode={mode}
               setMode={setMode}
@@ -512,381 +488,23 @@ export default function QAPage() {
               kbs={kbs}
               k={k}
               setK={setK}
+              modelInfo={modelInfo}
             />
-          </CardContent>
-        </Card>
-      </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-      <Sheet
+      <SourceDrawer
         open={sourceDrawer !== null}
         onOpenChange={(open) => {
           if (!open) setSourceDrawer(null);
         }}
-      >
-        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
-          <SheetHeader className="border-b border-border px-4 py-4">
-            <SheetTitle>引用来源（{sourceDrawer?.sources.length ?? 0}）</SheetTitle>
-          </SheetHeader>
-          <div className="flex-1 space-y-3 overflow-y-auto p-4">
-            {sourceDrawer?.sources.map((source: TopSource, i: number) => {
-              const docName = source.document
-                || (source.source ? source.source.split("/").pop() : "")
-                || "未知文档";
-              const sourceKbId = source.kb_id ?? kbId ?? undefined;
-              const kbName = source.kb_name
-                || (sourceKbId ? kbs.find((kb) => kb.id === sourceKbId)?.name : undefined)
-                || "-";
-              const active = i === sourceDrawer.index;
-              return (
-                <div
-                  key={`${source.source ?? docName}-${source.chunk_index ?? i}-${i}`}
-                  className={`rounded-xl border px-3.5 py-3 text-xs ${
-                    active ? "border-primary/40 bg-primary/5" : "border-border bg-background/50"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/10 px-1.5 text-[11px] font-medium text-primary">
-                      {i + 1}
-                    </span>
-                    <span className="text-muted-foreground">
-                      知识库：
-                      {sourceKbId ? (
-                        <Link
-                          href={`/w/${tenantId}/knowledge-base?kb=${encodeURIComponent(sourceKbId)}`}
-                          className="text-primary underline-offset-2 hover:underline"
-                        >
-                          {kbName}
-                        </Link>
-                      ) : (
-                        <span className="text-foreground">{kbName}</span>
-                      )}
-                    </span>
-                    <span className="text-muted-foreground">
-                      文档：<span className="text-primary">{docName}</span>
-                    </span>
-                    <span className="text-muted-foreground">
-                      分块：
-                      <span className="text-foreground">
-                        {typeof source.chunk_index === "number"
-                          ? `#${source.chunk_index + 1}${typeof source.chunk_total === "number" ? `（共 ${source.chunk_total} 块）` : ""}`
-                          : "-"}
-                      </span>
-                    </span>
-                    <span className="ml-auto text-muted-foreground">
-                      {((source.score ?? 0) * 100).toFixed(0)}% 相关
-                    </span>
-                  </div>
-                  {source.content ? (
-                    <div className="mt-2 whitespace-pre-wrap rounded-lg bg-muted/50 px-3 py-2.5 text-sm leading-relaxed text-foreground/90">
-                      {source.content}
-                    </div>
-                  ) : (
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      历史会话未保存分块内容，重新提问可查看完整引用
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </SheetContent>
-      </Sheet>
-    </motion.div>
-  );
-}
-
-interface QASettingsPanelProps {
-  mode: QAMode;
-  setMode: (mode: QAMode) => void;
-  kbId: string | null;
-  setKbId: (id: string | null) => void;
-  kbs: KnowledgeBase[];
-  k: number;
-  setK: (k: number) => void;
-}
-
-function QASettingsPanel({
-  mode,
-  setMode,
-  kbId,
-  setKbId,
-  kbs,
-  k,
-  setK,
-}: QASettingsPanelProps) {
-  return (
-    <>
-      <h4 className="mb-4 text-sm font-semibold">问答模式</h4>
-      <div className="flex rounded-lg bg-muted p-1">
-        <button
-          onClick={() => setMode("standard")}
-          className={`flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-all ${
-            mode === "standard"
-              ? "bg-background text-foreground shadow-sm"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Sparkles className="mr-1 inline h-3 w-3" />
-          标准
-        </button>
-        <button
-          onClick={() => setMode("agentic")}
-          className={`flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-all ${
-            mode === "agentic"
-              ? "bg-background text-chart-2 shadow-sm"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Brain className="mr-1 inline h-3 w-3" />
-          Agentic
-        </button>
-      </div>
-
-      <Separator className="my-4" />
-
-      <h4 className="mb-4 text-sm font-semibold">知识库选择</h4>
-      <Select value={kbId ?? ""} onValueChange={setKbId}>
-        <SelectTrigger>
-          <SelectValue placeholder="选择知识库">
-            {kbs.find((item) => item.id === kbId)?.name ?? "选择知识库"}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {kbs.map((kb) => (
-            <SelectItem key={kb.id} value={kb.id}>
-              {kb.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {kbs.length === 0 && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          暂无可用知识库，请先在知识库管理页面创建
-        </p>
-      )}
-      {kbs.length > 0 && !kbId && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          请选择一个知识库开始问答
-        </p>
-      )}
-
-      <Separator className="my-4" />
-
-      <h4 className="mb-4 text-sm font-semibold">检索设置</h4>
-      <div className="space-y-4">
-        {mode === "standard" && (
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <label className="text-xs text-muted-foreground">检索数量 (k)</label>
-              <span className="text-xs font-medium">{k}</span>
-            </div>
-            <Slider
-              value={[k]}
-              onValueChange={(v) => setK(Array.isArray(v) ? v[0] : v)}
-              min={1}
-              max={10}
-              step={1}
-              className="w-full"
-            />
-          </div>
-        )}
-        {mode === "agentic" && (
-          <p className="text-xs text-muted-foreground">
-            Agentic 模式下智能体自动决定检索策略，无需手动设置 k 值。
-          </p>
-        )}
-        <Separator />
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">模型信息</p>
-          <Badge variant="outline" className="text-xs">
-            DeepSeek-V3
-          </Badge>
-          <Badge variant="outline" className="text-xs">
-            FAISS 向量检索
-          </Badge>
-          {mode === "agentic" && (
-            <Badge variant="outline" className="text-xs border-chart-2/30 text-chart-2">
-              Agentic 模式
-            </Badge>
-          )}
-        </div>
-      </div>
-    </>
-  );
-}
-
-function MessageBubble({
-  message,
-  onShowSources,
-}: {
-  message: ChatMessage;
-  onShowSources: (sources: TopSource[], index: number) => void;
-}) {
-  const isUser = message.role === "user";
-  const hasToolCalls = message.tool_calls && message.tool_calls.length > 0;
-  // 兼容历史记录：答案正文中的 [来源: ...] 标记不展示，来源统一在下方引用区展示
-  const displayContent = isUser
-    ? message.content
-    : message.content.replace(/\s*\[来源[:：][^\]]*\]/g, "");
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0 }}
-      className={`flex gap-3 ${isUser ? "justify-end" : ""}`}
-    >
-      {!isUser && (
-        <div
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-            hasToolCalls ? "bg-chart-2/10" : "bg-primary/10"
-          }`}
-        >
-          {hasToolCalls ? (
-            <Brain className="h-4 w-4 text-chart-2" />
-          ) : (
-            <Sparkles className="h-4 w-4 text-primary" />
-          )}
-        </div>
-      )}
-      <div className={`max-w-[80%] ${isUser ? "order-first" : ""}`}>
-        {hasToolCalls && <ReasoningTrace toolCalls={message.tool_calls!} />}
-
-        <div
-          className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-            isUser
-              ? "bg-primary text-primary-foreground"
-              : hasToolCalls
-                ? "glass-strong border-l-2 border-l-chart-2/50"
-                : "glass-strong"
-          }`}
-        >
-          <p className="whitespace-pre-wrap">{displayContent}</p>
-        </div>
-
-        {message.sources && message.sources.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onShowSources(message.sources!, 0)}
-              className="inline-flex items-center gap-1 rounded-full border border-border bg-background/60 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-primary/30 hover:text-foreground"
-            >
-              <FileText className="h-3 w-3" />
-              引用来源 {message.sources.length}
-            </button>
-            {message.sources.map((source: TopSource, i: number) => {
-              const docName = source.document
-                || (source.source ? source.source.split("/").pop() : "")
-                || "未知文档";
-              return (
-                <button
-                  key={`${source.source ?? docName}-${source.chunk_index ?? i}-${i}`}
-                  type="button"
-                  onClick={() => onShowSources(message.sources!, i)}
-                  title={docName}
-                  className="inline-flex max-w-[220px] items-center gap-1 truncate rounded-full bg-primary/5 px-2.5 py-1 text-xs text-primary transition-colors hover:bg-primary/10"
-                >
-                  <span className="shrink-0">[{i + 1}]</span>
-                  <span className="truncate">
-                    {docName}
-                    {typeof source.chunk_index === "number" ? ` #${source.chunk_index + 1}` : ""}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-      {isUser && (
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-medium">
-          U
-        </div>
-      )}
-    </motion.div>
-  );
-}
-
-const TOOL_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  retrieve_docs: Search,
-  calculator: Calculator,
-  index_directory: FolderPlus,
-  list_files: Folder,
-};
-
-const TOOL_LABELS: Record<string, string> = {
-  retrieve_docs: "检索知识库",
-  calculator: "计算",
-  index_directory: "索引目录",
-  list_files: "列出文件",
-};
-
-function summarizeToolInput(input: Record<string, unknown>): string {
-  const firstValue = Object.values(input)[0];
-  return typeof firstValue === "string" ? firstValue : JSON.stringify(input);
-}
-
-// Agentic 模式的核心差异化能力：把工具调用过程做成可视化的推理时间线，
-// 而不是隐藏在一个折叠按钮背后——用户应该能一眼看出"用了什么工具、查了什么"。
-function ReasoningTrace({ toolCalls }: { toolCalls: ToolCall[] }) {
-  return (
-    <div className="mb-3 overflow-hidden rounded-xl border border-chart-2/20 bg-chart-2/[0.04]">
-      <div className="flex items-center gap-2 border-b border-chart-2/15 px-3 py-2">
-        <Brain className="h-3.5 w-3.5 text-chart-2" />
-        <span className="text-xs font-semibold text-chart-2">推理过程</span>
-        <span className="text-xs text-muted-foreground">· {toolCalls.length} 步</span>
-      </div>
-      <div className="px-3 py-2">
-        {toolCalls.map((tc, i) => (
-          <TraceStep key={i} toolCall={tc} isLast={i === toolCalls.length - 1} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function TraceStep({ toolCall, isLast }: { toolCall: ToolCall; isLast: boolean }) {
-  const [expanded, setExpanded] = useState(false);
-  const Icon = TOOL_ICONS[toolCall.tool] ?? Wrench;
-  const label = TOOL_LABELS[toolCall.tool] ?? toolCall.tool;
-
-  return (
-    <div className="flex gap-2.5">
-      <div className="flex flex-col items-center">
-        <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-chart-2/10">
-          <Icon className="h-3 w-3 text-chart-2" />
-        </div>
-        {!isLast && <div className="my-0.5 w-px flex-1 bg-chart-2/15" />}
-      </div>
-      <button
-        onClick={() => setExpanded(!expanded)}
-        className="min-w-0 flex-1 rounded-lg py-1 pr-2 text-left text-xs transition-colors hover:bg-chart-2/5"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="font-medium text-foreground">{label}</p>
-            <p className="truncate text-muted-foreground">
-              {summarizeToolInput(toolCall.input)}
-            </p>
-          </div>
-          {expanded ? (
-            <ChevronUp className="h-3 w-3 shrink-0 text-muted-foreground" />
-          ) : (
-            <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-          )}
-        </div>
-        {expanded && (
-          <div className="mt-1.5 space-y-1 rounded-lg border border-border bg-background/60 px-2.5 py-2 text-muted-foreground">
-            <div>
-              <span className="font-medium">输入: </span>
-              {JSON.stringify(toolCall.input)}
-            </div>
-            <div>
-              <span className="font-medium">输出: </span>
-              <span className="line-clamp-3">{toolCall.output}</span>
-            </div>
-          </div>
-        )}
-      </button>
+        sources={sourceDrawer?.sources ?? []}
+        activeIndex={sourceDrawer?.index ?? 0}
+        tenantId={tenantId}
+        kbId={kbId}
+        kbs={kbs}
+      />
     </div>
   );
 }

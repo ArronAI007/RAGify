@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callBackend, BackendError } from "@/lib/backend";
-import { AUTH_COOKIE_NAME } from "@/lib/auth-cookie";
+import { callBackend, BackendError } from "@/lib/auth/backend";
+import { AUTH_COOKIE_NAME } from "@/lib/auth/auth-cookie";
 
 export async function GET(req: NextRequest) {
   const token = req.cookies.get(AUTH_COOKIE_NAME)?.value;

@@ -2,24 +2,16 @@
 
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   Upload, FileText, Trash2, Loader2, Plus, Database,
-  FileIcon, X, BookOpen, Layers, FolderOpen, HardDrive,
+  FileIcon, X, BookOpen, FolderOpen, HardDrive,
   Hash, Calendar, ArrowRight, Info, ChevronDown, ChevronRight,
   Pencil, Check,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from "@/components/ui/dialog";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -32,20 +24,9 @@ import {
   isAbortError,
 } from "@/lib/api";
 import type { SystemStats, DocumentInfo, KnowledgeBase, ChunkInfo } from "@/types";
-
-const ALLOWED_EXTENSIONS = [
-  ".pdf", ".docx", ".doc", ".txt", ".md", ".html", ".htm",
-  ".csv", ".json", ".xml", ".pptx", ".xlsx",
-  ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tiff", ".tif",
-];
-function isAllowed(name: string) {
-  return ALLOWED_EXTENSIONS.some((ext) => name.toLowerCase().endsWith(ext));
-}
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+import { PageContainer } from "@/components/layout/page-container";
+import { CreateKBDialog, DeleteKBDialog } from "@/components/knowledge-base/dialogs";
+import { ALLOWED_EXTENSIONS, isAllowed, formatSize } from "@/components/knowledge-base/file-utils";
 
 export default function KnowledgeBasePage() {
   const { tenantId } = useParams<{ tenantId: string }>();
@@ -418,18 +399,10 @@ export default function KnowledgeBasePage() {
 
   if (kbs.length === 0) {
     return (
-      <motion.div
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex flex-col items-center justify-center py-32"
-      >
-        <motion.div
-          initial={{ scale: 0.9 }}
-          animate={{ scale: 1 }}
-          className="gradient-text mb-8 rounded-2xl bg-primary/5 p-8"
-        >
+      <div className="flex flex-col items-center justify-center py-32">
+        <div className="gradient-text mb-8 rounded-2xl bg-primary/5 p-8">
           <BookOpen className="h-14 w-14 text-primary" />
-        </motion.div>
+        </div>
         <h2 className="text-2xl font-bold tracking-tight">创建你的第一个知识库</h2>
         <p className="mt-3 max-w-lg text-center leading-relaxed text-muted-foreground">
           知识库帮助你按目录管理文档，每个知识库拥有独立的向量索引，
@@ -445,18 +418,15 @@ export default function KnowledgeBasePage() {
           desc={newKBDesc} setDesc={setNewKBDesc}
           loading={creating} onConfirm={handleCreate}
         />
-      </motion.div>
+      </div>
     );
   }
 
   // ── Main UI ─────────────────────────────────────────────────────
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-    >
+    <PageContainer>
+    <div>
       {/* Header — title, KB selector, actions in one row */}
       <div className="mb-8 flex flex-wrap items-center gap-4">
         <h1 className="text-2xl font-bold tracking-tight whitespace-nowrap">知识库管理</h1>
@@ -574,7 +544,7 @@ export default function KnowledgeBasePage() {
           <CardContent className="flex flex-1 flex-col space-y-5">
             {/* Drop Zone */}
             <div
-              className={`flex flex-1 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-14 text-center transition-all duration-200 ${
+              className={`flex flex-1 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-14 text-center transition-colors duration-200 ${
                 dragOver
                   ? "border-primary bg-primary/5 scale-[1.01]"
                   : "border-border/60 hover:border-primary/25 hover:bg-background/50"
@@ -584,12 +554,13 @@ export default function KnowledgeBasePage() {
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
             >
-              <motion.div
-                animate={{ y: dragOver ? -4 : 0 }}
-                className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/5"
+              <div
+                className={`mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/5 transition-transform ${
+                  dragOver ? "-translate-y-1" : ""
+                }`}
               >
                 <Upload className="h-7 w-7 text-primary/70" />
-              </motion.div>
+              </div>
               <p className="text-base font-semibold">
                 {dragOver ? "松开鼠标以上传" : "拖拽文件到此处"}
               </p>
@@ -610,13 +581,8 @@ export default function KnowledgeBasePage() {
             </div>
 
             {/* Pending files */}
-            <AnimatePresence>
-              {pendingFiles.length > 0 && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                >
+            {pendingFiles.length > 0 && (
+              <div>
                   <div className="flex items-center justify-between mb-2">
                     <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                       待上传 ({pendingFiles.length})
@@ -628,7 +594,7 @@ export default function KnowledgeBasePage() {
                       清空
                     </button>
                   </div>
-                  <ScrollArea className="max-h-44">
+                  <div className="max-h-44 overflow-y-auto">
                     <div className="space-y-1.5">
                       {pendingFiles.map((f) => (
                         <div
@@ -651,20 +617,13 @@ export default function KnowledgeBasePage() {
                         </div>
                       ))}
                     </div>
-                  </ScrollArea>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                  </div>
+              </div>
+            )}
 
             {/* Progress */}
-            <AnimatePresence>
-              {progress > 0 && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="space-y-2.5"
-                >
+            {progress > 0 && (
+              <div className="space-y-2.5">
                   <div className="flex items-center justify-between text-sm">
                     <span className="font-medium">
                       {progress < 50 ? "正在上传文件..." : "正在构建索引..."}
@@ -672,9 +631,8 @@ export default function KnowledgeBasePage() {
                     <span className="text-muted-foreground tabular-nums">{progress}%</span>
                   </div>
                   <Progress value={progress} className="h-2" />
-                </motion.div>
-              )}
-            </AnimatePresence>
+              </div>
+            )}
 
             {/* Action buttons */}
             <div className="flex gap-3 pt-1">
@@ -728,7 +686,7 @@ export default function KnowledgeBasePage() {
             )}
           </CardHeader>
           <CardContent className="flex-1 min-h-0">
-            <ScrollArea className="h-full max-h-[420px]">
+            <div className="h-full max-h-[420px] overflow-y-auto">
               {docsLoading ? (
                 <div className="space-y-3 pr-1">
                   {[1, 2, 3].map((i) => (
@@ -744,15 +702,10 @@ export default function KnowledgeBasePage() {
                 </div>
               ) : documents.length > 0 ? (
                 <div className="space-y-2 pr-1">
-                  {documents.map((doc, i) => {
+                  {documents.map((doc) => {
                     const isExpanded = expandedDoc === doc.source;
                     return (
-                      <motion.div
-                        key={doc.source}
-                        initial={{ opacity: 0, x: 12 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: i * 0.04 }}
-                      >
+                      <div key={doc.source}>
                         <div
                           className="group flex cursor-pointer items-center gap-3 rounded-xl bg-background/40 px-4 py-3.5 transition-colors hover:bg-background/80"
                           onClick={() => handleToggleExpand(doc.source)}
@@ -780,7 +733,7 @@ export default function KnowledgeBasePage() {
                           <button
                             onClick={(e) => { e.stopPropagation(); handleDeleteDoc(doc.source); }}
                             disabled={deletingDoc === doc.source}
-                            className="shrink-0 rounded-lg p-2 text-muted-foreground/40 opacity-0 transition-all hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 disabled:opacity-100"
+                            className="shrink-0 rounded-lg p-2 text-muted-foreground/40 opacity-0 transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 disabled:opacity-100"
                           >
                             {deletingDoc === doc.source ? (
                               <Loader2 className="h-4 w-4 animate-spin" />
@@ -791,14 +744,8 @@ export default function KnowledgeBasePage() {
                         </div>
 
                         {/* Chunk list — shown when expanded */}
-                        <AnimatePresence>
-                          {isExpanded && (
-                            <motion.div
-                              initial={{ height: 0, opacity: 0 }}
-                              animate={{ height: "auto", opacity: 1 }}
-                              exit={{ height: 0, opacity: 0 }}
-                              className="overflow-hidden"
-                            >
+                        {isExpanded && (
+                          <div>
                               <div className="ml-9 mt-1 space-y-1.5 pb-1">
                                 {chunksLoading ? (
                                   <div className="space-y-2 py-2">
@@ -865,10 +812,9 @@ export default function KnowledgeBasePage() {
                                   ))
                                 )}
                               </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </motion.div>
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -883,7 +829,7 @@ export default function KnowledgeBasePage() {
                   </p>
                 </div>
               )}
-            </ScrollArea>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -909,99 +855,7 @@ export default function KnowledgeBasePage() {
         kbName={selectedKB?.name ?? ""}
         loading={deleting} onConfirm={handleDelete}
       />
-    </motion.div>
-  );
-}
-
-// ── Dialog components ──────────────────────────────────────────────
-
-function CreateKBDialog({
-  open, setOpen, name, setName, desc, setDesc, loading, onConfirm,
-}: {
-  open: boolean; setOpen: (v: boolean) => void;
-  name: string; setName: (v: string) => void;
-  desc: string; setDesc: (v: string) => void;
-  loading: boolean; onConfirm: () => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <BookOpen className="h-5 w-5 text-primary" />
-            创建知识库
-          </DialogTitle>
-        </DialogHeader>
-        <div className="space-y-5 py-2">
-          <div className="space-y-2">
-            <Label htmlFor="kb-name">名称 <span className="text-destructive">*</span></Label>
-            <Input
-              id="kb-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="例如：技术文档、产品手册、合同存档"
-              onKeyDown={(e) => e.key === "Enter" && onConfirm()}
-              autoFocus
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="kb-desc">描述</Label>
-            <Textarea
-              id="kb-desc"
-              value={desc}
-              onChange={(e) => setDesc(e.target.value)}
-              placeholder="简要描述该知识库的用途和内容范围"
-              rows={3}
-            />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)} disabled={loading}>
-            取消
-          </Button>
-          <Button onClick={onConfirm} disabled={!name.trim() || loading}>
-            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            创建知识库
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function DeleteKBDialog({
-  open, setOpen, kbName, loading, onConfirm,
-}: {
-  open: boolean; setOpen: (v: boolean) => void;
-  kbName: string; loading: boolean; onConfirm: () => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Trash2 className="h-5 w-5 text-destructive" />
-            删除知识库
-          </DialogTitle>
-        </DialogHeader>
-        <div className="py-2">
-          <p className="text-sm text-muted-foreground leading-relaxed">
-            确定要删除知识库 <strong className="text-foreground">「{kbName}」</strong> 吗？
-          </p>
-          <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
-            该操作将永久删除知识库中的所有文档和向量索引，<span className="text-destructive font-medium">不可撤销</span>。
-          </p>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)} disabled={loading}>
-            取消
-          </Button>
-          <Button variant="destructive" onClick={onConfirm} disabled={loading}>
-            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            确认删除
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </div>
+    </PageContainer>
   );
 }

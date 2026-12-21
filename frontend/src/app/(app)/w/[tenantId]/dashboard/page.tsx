@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { motion } from "framer-motion";
 import { Database, MessageSquare, Search, TrendingUp } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getStats, getHealth, listKBs, isAbortError } from "@/lib/api";
 import type { SystemStats, HealthStatus, KnowledgeBase } from "@/types";
+import { PageContainer } from "@/components/layout/page-container";
+import { MetaStat, Step } from "@/components/dashboard/stat-widgets";
 
 export default function DashboardPage() {
   const { tenantId } = useParams<{ tenantId: string }>();
@@ -64,11 +65,8 @@ export default function DashboardPage() {
   const totalDocs = kbs.reduce((sum, kb) => sum + (kb.doc_count ?? 0), 0);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-    >
+    <PageContainer>
+    <div>
       <div className="mb-8">
         <h1 className="text-3xl font-bold tracking-tight">
           企业智能知识库
@@ -109,7 +107,7 @@ export default function DashboardPage() {
         ) : (
           <>
             {/* 核心指标：索引文档数——用尺寸和强调色跟其余次要指标拉开层次 */}
-            <Card className="glass-strong relative col-span-1 overflow-hidden border-primary/20 bg-gradient-to-br from-primary/[0.07] via-transparent to-transparent transition-all duration-200 hover:border-primary/35 hover:shadow-lg hover:shadow-primary/5 lg:col-span-2">
+            <Card className="glass-strong relative col-span-1 overflow-hidden border-primary/20 bg-gradient-to-br from-primary/[0.07] via-transparent to-transparent transition-colors duration-200 hover:border-primary/35 hover:shadow-lg hover:shadow-primary/5 lg:col-span-2">
               <div className="glow-amber pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-primary/10" />
               <CardContent className="relative py-6">
                 <div className="flex items-center justify-between">
@@ -193,57 +191,7 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
-    </motion.div>
-  );
-}
-
-function MetaStat({
-  title,
-  value,
-  icon: Icon,
-  trend,
-  tone = "neutral",
-}: {
-  title: string;
-  value: string | number;
-  icon: React.ComponentType<{ className?: string }>;
-  trend: string;
-  tone?: "neutral" | "positive" | "negative";
-}) {
-  const toneClass =
-    tone === "positive"
-      ? "text-emerald-600"
-      : tone === "negative"
-        ? "text-destructive"
-        : "text-foreground";
-
-  return (
-    <Card className="glass overflow-hidden transition-all duration-200 hover:border-primary/25 hover:bg-primary/[0.03]">
-      <CardContent className="flex items-center gap-3 py-3.5">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
-          <Icon className="h-3.5 w-3.5 text-muted-foreground" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs text-muted-foreground">{title}</p>
-          <p className={`truncate text-sm font-semibold tracking-tight ${toneClass}`}>{value}</p>
-        </div>
-        {trend && (
-          <span className="hidden shrink-0 truncate text-xs text-muted-foreground/70 lg:block lg:max-w-24">
-            {trend}
-          </span>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function Step({ index, text }: { index: number; text: string }) {
-  return (
-    <div className="flex items-start gap-3">
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">
-        {index}
-      </span>
-      <span>{text}</span>
     </div>
+    </PageContainer>
   );
 }

@@ -1,4 +1,4 @@
-import { AUTH_COOKIE_NAME } from "@/lib/auth-cookie";
+import { AUTH_COOKIE_NAME } from "@/lib/auth/auth-cookie";
 import { NextRequest } from "next/server";
 
 /**

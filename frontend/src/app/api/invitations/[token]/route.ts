@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callBackend } from "@/lib/backend";
+import { callBackend } from "@/lib/auth/backend";
 
 export async function GET(
   req: NextRequest,

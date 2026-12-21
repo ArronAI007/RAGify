@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callBackend } from "@/lib/backend";
-import { setAuthCookie } from "@/lib/auth-cookie";
+import { callBackend } from "@/lib/auth/backend";
+import { setAuthCookie } from "@/lib/auth/auth-cookie";
 
 interface AuthResult {
   access_token: string;

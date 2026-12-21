@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
-import { resolveAuthToken } from "@/lib/auth-token";
-import { callBackend, BackendError } from "@/lib/backend";
+import { resolveAuthToken } from "@/lib/auth/auth-token";
+import { callBackend, BackendError } from "@/lib/auth/backend";
 
 const ALLOWED_EXTENSIONS = new Set([
   ".pdf", ".docx", ".doc", ".txt", ".md", ".html", ".htm",

@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { motion } from "framer-motion";
 import { Save, Cpu, Braces, Database, Sliders, Lock } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,6 +19,7 @@ import {
   getSystemSettings, updateSystemSettings, isAbortError,
 } from "@/lib/api";
 import type { SystemSettingsResponse, SystemSettingsUpdate } from "@/types";
+import { PageContainer } from "@/components/layout/page-container";
 
 function fieldNumber(value: string): number {
   const n = Number(value);
@@ -162,11 +162,8 @@ export default function SettingsPage() {
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-    >
+    <PageContainer>
+    <div>
       <div className="mb-8 flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">系统设置</h1>
@@ -592,6 +589,7 @@ export default function SettingsPage() {
           </Card>
         </TabsContent>
       </Tabs>
-    </motion.div>
+    </div>
+    </PageContainer>
   );
 }

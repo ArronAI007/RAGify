@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { motion } from "framer-motion";
 import { UserPlus, LogOut, Trash2, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { fetchJSON, isAbortError } from "@/lib/api";
+import { PageContainer } from "@/components/layout/page-container";
 
 interface Member {
   tenant_id: string;
@@ -215,11 +215,8 @@ export default function MembersPage() {
   const assignableRoles = myRole === "OWNER" ? ASSIGNABLE_ROLES_BY_OWNER : ASSIGNABLE_ROLES_BY_ADMIN;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-    >
+    <PageContainer>
+    <div>
       <div className="mb-8">
         <h1 className="text-3xl font-bold tracking-tight">成员管理</h1>
         <p className="mt-2 text-muted-foreground">管理工作区成员的角色和邀请</p>
@@ -390,6 +387,7 @@ export default function MembersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </motion.div>
+    </div>
+    </PageContainer>
   );
 }

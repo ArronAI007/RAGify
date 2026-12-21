@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callBackend, BackendError } from "@/lib/backend";
-import { resolveAuthToken } from "@/lib/auth-token";
+import { callBackend, BackendError } from "@/lib/auth/backend";
+import { resolveAuthToken } from "@/lib/auth/auth-token";
 
 export async function GET(
   req: NextRequest,
